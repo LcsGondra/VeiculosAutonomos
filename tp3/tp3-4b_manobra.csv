@@ -1,0 +1,2 @@
+veiculos_trafego,faixa_origem,faixa_alvo,comprimento_spline_m,tempo_manobra_s,desvio_max_spline_m,desvio_medio_spline_m,erro_heading_medio_graus,infracoes,concluiu
+3,1,2,70.0,3.4,0.308,0.1909,0.716,0,1

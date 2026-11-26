@@ -1,0 +1,4 @@
+estrategia,tempo_treino_s,test_acc_pct,pico_val_acc_pct,min_val_loss
+Decaimento Exponencial,11.273,75.0,80.0,0.6654
+ReduceLROnPlateau,10.962,80.0,80.0,0.6057
+Cosine Annealing (Restarts),10.861,70.0,80.0,0.7078

@@ -1,0 +1,5 @@
+variante,pico_val_acc,test_acc,epoca_convergencia,epocas_totais,gap_treino_val_pp,min_val_loss
+1. Baseline (sem reg.),75.0,70.0,19,27,26.25,0.764
+2. Dropout (0.5),80.0,70.0,21,29,11.67,0.6041
+3. BatchNormalization,60.0,65.0,5,13,30.0,0.9272
+4. Dropout + BatchNorm,85.0,80.0,27,30,13.33,0.3645

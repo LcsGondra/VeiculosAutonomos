@@ -1,0 +1,5 @@
+CONJUNTO SINTÉTICO DIDÁTICO — 120 IMAGENS
+
+Treino 80, validação 20, teste 20 (16/4/4 por categoria).
+Os frames são artificiais ou derivados de cenas-base e as métricas não comprovam generalização real.
+Substitua por imagens reais rotuladas e separadas por episódio/vídeo para experimentos científicos.

@@ -1,0 +1,8 @@
+{
+  "variante": "4. Dropout + BatchNorm",
+  "usar_dropout": true,
+  "usar_bn": true,
+  "min_val_loss": 0.3645,
+  "pico_val_acc": 85.0,
+  "test_acc": 80.0
+}

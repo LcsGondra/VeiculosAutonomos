@@ -1,0 +1,16 @@
+politica,episodio,seed,steps,distancia_m,colisoes,taxa_faixa_pct
+Aleatoria,1,101,27,3.9,0,100.0
+Aleatoria,2,102,40,7.91,0,100.0
+Aleatoria,3,103,85,32.62,0,100.0
+Aleatoria,4,104,85,30.08,0,100.0
+Aleatoria,5,105,106,44.35,0,100.0
+Behavioral Cloning (CNN),1,101,123,118.93,0,100.0
+Behavioral Cloning (CNN),2,102,73,50.38,0,100.0
+Behavioral Cloning (CNN),3,103,126,103.55,0,100.0
+Behavioral Cloning (CNN),4,104,81,65.3,0,100.0
+Behavioral Cloning (CNN),5,105,68,42.96,0,100.0
+Perito (PPO),1,101,350,367.6,0,100.0
+Perito (PPO),2,102,350,300.96,0,100.0
+Perito (PPO),3,103,350,379.4,0,100.0
+Perito (PPO),4,104,350,335.86,0,100.0
+Perito (PPO),5,105,350,341.47,0,100.0

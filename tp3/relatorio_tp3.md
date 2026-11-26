@@ -13,6 +13,10 @@
 cd VeiculosAutonomos\tp3
 pip install -r requirements.txt
 
+# Setup inicial dos assets/datasets baixados sob demanda (omitidos do ZIP para manter < 20 MB)
+python download_udacity_dataset.py --limit 2500
+python -m metadrive.pull_asset
+
 # Execução individual de cada exercício (modo --auto salva gráficos/CSVs sem bloquear em janelas)
 python ex1a.py --auto
 python ex1b.py --auto
@@ -24,7 +28,7 @@ python ex4a.py --auto
 python ex4b.py --auto
 ```
 
-> **Reprodutibilidade dos datasets:** O pacote `.ZIP` de entrega inclui `dados/udacity/` e `dados/traffic_scenes/`, permitindo executar todos os scripts imediatamente após extrair. No repositório GitHub, `dados/traffic_scenes/` está versionado diretamente e `utils.py` localiza automaticamente `dados/udacity/` ou a pasta da disciplina.
+> **Reprodutibilidade e tamanho do pacote `.ZIP`:** O pacote `.ZIP` contém todos os códigos `.py`, o relatório `.md`, todas as evidências geradas (`.png`, `.csv`, `.json`) e o dataset compacto `dados/traffic_scenes/` (`1,1 MB`). Arquivos pesados baixáveis no setup — `dados/udacity/` (`21,3 MB`, baixado via `download_udacity_dataset.py`), pesos `yolov8n.pt` (baixado automaticamente pela `ultralytics`), `*.keras` (gerado por `ex3a.py`) e assets do MetaDrive (`python -m metadrive.pull_asset`) — ficam fora do `.ZIP` para manter o arquivo bem abaixo do limite de `20 MB`.
 
 ---
 

@@ -34,7 +34,9 @@ def resolver_dir_udacity():
     )
     if (aula / "driving_log.csv").exists():
         return aula
-    raise FileNotFoundError("Dataset Udacity nao encontrado em dados/udacity nem em AulaVeiculosAutonomos.")
+    raise FileNotFoundError(
+        "Dataset Udacity nao encontrado em dados/udacity. Execute: python download_udacity_dataset.py --limit 2500"
+    )
 
 
 # Resolve o diretorio do dataset traffic_scenes (train/val/test)

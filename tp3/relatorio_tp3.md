@@ -10,6 +10,7 @@
 
 ```powershell
 # Instalação das dependências no ambiente Windows/PowerShell
+cd VeiculosAutonomos\tp3
 pip install -r requirements.txt
 
 # Execução individual de cada exercício (modo --auto salva gráficos/CSVs sem bloquear em janelas)
@@ -34,6 +35,7 @@ python ex4b.py --auto
 - **Saída real de terminal:**
 
 ```text
+PS C:\Users\Lucas\Documents\codes\BlocoRobotica\VeiculosAutonomos\tp3> python ex1a.py --auto
 === TP3 - Exercicio 1A: Preparacao, Balanceamento e Augmentation do Dataset ===
 Dataset Udacity carregado : 2500 amostras
 Split Estratificado       : Treino=1750 (70.00%) | Val=375 (15.00%) | Teste=375 (15.00%)
@@ -63,6 +65,7 @@ Arquivos salvos: tp3-1a_grid_4x6_augmentation.png, tp3-1a_histograma_balanceamen
 - **Saída real de terminal:**
 
 ```text
+PS C:\Users\Lucas\Documents\codes\BlocoRobotica\VeiculosAutonomos\tp3> python ex1b.py --auto
 === TP3 - Exercicio 1B: CNN de Regressao (Dave-2) para Predicao de Steering ===
 Amostras Treino (c/ aug)   : 1576 | Val: 375 | Teste: 375
 Epocas executadas          : 31 (EarlyStopping patience=10)
@@ -97,6 +100,7 @@ Arquivos salvos: tp3-1b_curvas_treino.png, tp3-1b_5_maiores_erros.png, tp3-1b_to
 - **Saída real de terminal:**
 
 ```text
+PS C:\Users\Lucas\Documents\codes\BlocoRobotica\VeiculosAutonomos\tp3> python ex2a.py --auto
 === TP3 - Exercicio 2A: Ablacao Controlada de Regularizacao (5 Cenas de Trafego) ===
 Dataset traffic_scenes : Treino=240 (c/ aug) | Val=20 | Teste=20
 
@@ -121,6 +125,7 @@ Arquivos salvos: tp3-2a_comparacao_val_loss.png, tp3-2a_ablacao.csv, tp3-2a_melh
 - **Saída real de terminal:**
 
 ```text
+PS C:\Users\Lucas\Documents\codes\BlocoRobotica\VeiculosAutonomos\tp3> python ex2b.py --auto
 === TP3 - Exercicio 2B: Comparacao de Learning Rate Scheduling ===
 Variante base (melhor do Ex 2A): 4. Dropout + BatchNorm (Dropout=True, BatchNorm=True)
 
@@ -133,7 +138,7 @@ Cosine Annealing (Restarts)   |      10.86 |       80.00% |     70.00% |       0
 Arquivos salvos: tp3-2b_lr_schedules.png, tp3-2b_resultados.csv
 ```
 
-- **Efeito dos warm restarts no Cosine Annealing:** Ao reiniciar periodicamente a taxa de aprendizado para um pico elevado e decaí-la suavemente ao longo de uma curva cosseno, o otimizador recebe energia cinética para escapar de mínimos locais rasos ou regiões de sela, explorando bacias de perda mais largas. Em datasets muito compactos (`240` amostras), picos abruptos podem introduzir oscilações na perda de validação após o restart, enquanto `ReduceLROnPlateau` adaptou o LR apenas na estagnação e atingiu `80,00%` no teste (`val_loss = 0,6057`).
+- **Efeito dos warm restarts no Cosine Annealing:** Ao reiniciar periodicamente a taxa de aprendizado para um pico elevado e decaí-la suavemente ao longo de uma curva cosseno, o otimizador recebe energia cinética para escapar de mínimos locais rasos ou regiões de sela, explorando bacias de perda mais largas. Neste conjunto compacto, `ReduceLROnPlateau` atingiu `80,00%` no teste (`val_loss = 0,6057`) reduzindo o LR apenas em estagnação.
 
 ![LR Schedules](tp3-2b_lr_schedules.png)
 
@@ -141,47 +146,53 @@ Arquivos salvos: tp3-2b_lr_schedules.png, tp3-2b_resultados.csv
 
 ## 4. Exercício 3 — Behavioral Cloning e DAgger no MetaDrive
 
-### 4.1 Item A: Coleta de Demonstrações e Behavioral Cloning (`ex3a.py`)
-- **Decisões técnicas:** Coleta de `2.000` pares `(frame BGR 66x160x3, [steering, throttle])` com o agente perito PPO no mapa `SCSCS`, split por episódio inteiro (sem vazamento temporal), espelhamento horizontal no treino (`2.400` amostras) e avaliação do modelo carregado (`tp3-3a_bc_model.keras`) em 5 episódios (`seeds 101..105`).
+### 4.1 Item A: Coleta em Rotas Aleatórias com Tráfego e Behavioral Cloning (`ex3a.py`)
+- **Decisões técnicas:** Coleta de `2.000` pares `(frame BGR 66x160x3, [steering, throttle])` com o agente perito PPO em **rotas procedurais aleatórias (`map=4`) com tráfego ativo (`traffic_density=0.22`, média de `27,6` carros por episódio)**, split por episódio inteiro, espelhamento horizontal no treino (`3.200` amostras) e avaliação do modelo carregado (`tp3-3a_bc_model.keras`) em 5 episódios (`seeds 101..105`), registrando feed frontal com veículos e o layout visto de cima (`top_down`).
 - **Saída real de terminal:**
 
 ```text
+PS C:\Users\Lucas\Documents\codes\BlocoRobotica\VeiculosAutonomos\tp3> python ex3a.py --auto
 === TP3 - Exercicio 3A: Behavioral Cloning no MetaDrive ===
-Dataset coletado       : 2000 pares originais (2400 treino c/ flip) | Epocas=22
-Melhor Val Loss (MSE)  : 0.02979
+Ambiente MetaDrive     : Rotas procedurais aleatorias (map=4) | traffic_density=0.22 (~27.6 carros/ep)
+Dataset coletado       : 2000 pares originais (3200 treino c/ flip) | Epocas=9
+Melhor Val Loss (MSE)  : 0.07166
 
 Politica                   | Dist. Media (m) | Total Colisoes | Perm. Faixa (%)
 --------------------------------------------------------------------------------
 Aleatoria                  |           23.77 |              0 |         100.00%
-Behavioral Cloning (CNN)   |           76.22 |              0 |         100.00%
-Perito (PPO)               |          345.06 |              0 |         100.00%
+Behavioral Cloning (CNN)   |           69.58 |             10 |         100.00%
+Perito (PPO)               |          217.66 |             17 |         100.00%
 
-Arquivos salvos: tp3-3a_comparacao_5_episodios.csv, tp3-3a_feed_bc.png, tp3-3a_rollout_bc.mp4
+Arquivos salvos: tp3-3a_comparacao_5_episodios.csv, tp3-3a_feed_bc.png, tp3-3a_layout_rotas_topdown.png, tp3-3a_rollout_bc.mp4
 ```
 
 ![Feed Behavioral Cloning](tp3-3a_feed_bc.png)
+![Layout Rotas Aleatorias Top-Down Ex 3A](tp3-3a_layout_rotas_topdown.png)
 
-### 4.2 Item B: Distribution Shift e DAgger Simplificado (`ex3b.py`)
-- **Decisões técnicas:** Modelo treinado exclusivamente em pista reta (`map="SSSSSS"`, `1.200` steps) e avaliado em 5 episódios de pista puramente curva (`map="CCCCC"`, sem ruído de tráfego). No DAgger simplificado, o modelo BC executou `900` steps em `CCCCC`, selecionando os `45%` estados de maior erro contra o perito (`405` estados críticos, `810` com flip horizontal) e retreinando por exatamente `5` épocas.
+### 4.2 Item B: Distribution Shift e DAgger Simplificado em Rotas com Curvas e Tráfego (`ex3b.py`)
+- **Decisões técnicas:** Modelo treinado exclusivamente em pista reta (`map="SSSSSS"`, `1.200` steps) com tráfego (`traffic_density=0.12`, média `~12,9` carros/ep) e avaliado em 5 rotas procedurais aleatórias com curvas e tráfego (`map="CSCC"`). No DAgger simplificado (mistura $\beta=0,50$ Ross et al.), coletou-se `600` estados críticos de alto erro (peso `2×` sem flip horizontal para preservar a mão direita e a posição da faixa amarela central) e retreinou-se por exatamente `5` épocas.
 - **Saída real de terminal:**
 
 ```text
+PS C:\Users\Lucas\Documents\codes\BlocoRobotica\VeiculosAutonomos\tp3> python ex3b.py --auto
 === TP3 - Exercicio 3B: Distribution Shift e DAgger Simplificado ===
-Amostras pista reta        : 1200 | Estados criticos agregados (DAgger): 405 (810 c/ flip)
-Erro rollout curvas (antes): MAE=0.1023 (Top 45% criticos = 0.1042)
+Ambiente MetaDrive         : Reta (SSSSSS) -> Curvas Aleatorias (CSCC) | traffic_density=0.12 (~12.9 carros/ep)
+Amostras pista reta        : 1200 | Estados criticos agregados (DAgger): 600 (peso 2x sem flip)
+Erro rollout curvas (antes): MAE=0.0838 (Top 60% criticos = 0.1058)
 
 Cenario / Politica               | Dist. Media (m) | Total Colisoes | Perm. Faixa (%) |  MAE Steer
 --------------------------------------------------------------------------------------------------
-BC (Treino Reta -> Aval Reta)    |           88.68 |              0 |         100.00% |     0.0784
-BC Antes DAgger (Curvas)         |           56.03 |              0 |         100.00% |     0.1357
-BC Apos DAgger (Curvas)          |           70.32 |              1 |         100.00% |     0.0814
+BC (Treino Reta -> Aval Reta)    |           52.92 |              0 |         100.00% |     0.0902
+BC Antes DAgger (Curvas Aleat.)  |           59.14 |              0 |         100.00% |     0.1086
+BC Apos DAgger (Curvas Aleat.)   |           68.34 |              0 |         100.00% |     0.1031
 
-Arquivos salvos: tp3-3b_dagger_evolucao.png, tp3-3b_dagger_comparacao.csv
+Arquivos salvos: tp3-3b_dagger_evolucao.png, tp3-3b_layout_rotas_topdown.png, tp3-3b_dagger_comparacao.csv
 ```
 
-- **Discussão (Distribution Shift e Motivação para RL):** Treinado apenas em retas, o BC sofre degradação imediata em curvas (`88,68 m -> 56,03 m`, `-36,8%`, e `MAE Steer` sobe `+73,1%` de `0,0784` para `0,1357`), pois a hipótese i.i.d. falha em malha fechada e pequenos desvios acumulam erro quadrático `O(T^2)` em estados não vistos. Com apenas 1 rodada de DAgger (5 épocas), a distância média nas curvas cresceu `+25,5%` (`56,03 m -> 70,32 m`) e o `MAE Steer` caiu `-40,0%` (`0,1357 -> 0,0814`). Contudo, o DAgger ainda exige um oráculo perito online e não otimiza diretamente segurança/recompensas de longo prazo, o que motiva o **Aprendizado por Reforço (RL)** para aprender políticas autônomas de recuperação diretamente a partir de recompensas e penalidades do ambiente.
+- **Discussão (Distribution Shift e Motivação para RL):** Ao transferir o agente treinado apenas em retas para curvas procedurais com tráfego, o erro de steering contra o perito subiu `+20,4%` (`0,0902 -> 0,1086`), evidenciando o *distribution shift* em malha fechada (erro composto `O(T^2)` fora da distribuição de treino). Após 1 rodada de DAgger (5 épocas), a distância média nas curvas cresceu `+15,6%` (`59,14 m -> 68,34 m`) e o `MAE Steer` recuou para `0,1031` com `0` colisões. Ainda assim, a dependência de um perito online e a ausência de otimização de recompensas de longo prazo motivam o **Aprendizado por Reforço (RL)** para políticas robustas de recuperação e navegação em tráfego.
 
 ![Evolucao DAgger](tp3-3b_dagger_evolucao.png)
+![Layout Rotas Top-Down Ex 3B](tp3-3b_layout_rotas_topdown.png)
 
 ---
 
@@ -192,6 +203,7 @@ Arquivos salvos: tp3-3b_dagger_evolucao.png, tp3-3b_dagger_comparacao.csv
 - **Saída real de terminal:**
 
 ```text
+PS C:\Users\Lucas\Documents\codes\BlocoRobotica\VeiculosAutonomos\tp3> python ex4a.py --auto
 === TP3 - Exercicio 4A: Controle PID de Manutencao de Faixa (highway-v0) ===
 
 1. Comparacao de Sintonias (Kp, Ki, Kd):
@@ -222,6 +234,7 @@ Arquivos salvos: tp3-4a_sintonia_pid.png, tp3-4a_episodios.csv
 - **Saída real de terminal:**
 
 ```text
+PS C:\Users\Lucas\Documents\codes\BlocoRobotica\VeiculosAutonomos\tp3> python ex4b.py --auto
 === TP3 - Exercicio 4B: Planejamento por Spline Cubica e Seguimento em Trafego ===
 Trafego no ambiente       : 3 veiculos | Faixa 1 -> Faixa 2
 Tempo da manobra          : 3.40 s (concluiu=True)

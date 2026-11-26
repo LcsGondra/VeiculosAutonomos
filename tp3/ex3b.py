@@ -9,6 +9,7 @@ import tensorflow as tf
 from tensorflow import keras
 from ex3a import (
     acao_perito,
+    capturar_layout_topdown,
     coletar_demonstracoes,
     construir_cnn_bc,
     criar_ambiente_bc,
@@ -16,12 +17,13 @@ from ex3a import (
     extrair_frame_bgr,
     prever_acao_rapida,
 )
-from utils import BASE_DIR, preprocessar_dave2
+from utils import BASE_DIR, criar_painel_opencv, preprocessar_dave2
 
 
-# Executa rollout do modelo BC em pista com curvas coletando estados de maior erro contra o perito
-def coletar_dagger_curvas(modelo_bc, mapa="CCCCC", steps_rollout=900, fracao_top_erro=0.45, seed_base=400):
-    env = criar_ambiente_bc(mapa=mapa, horizonte=300, semente=0, trafego=0.0)
+# Executa rollout DAgger (mistura beta=0.45 perito/BC) em curvas aleatorias com trafego coletando estados de alto erro
+def coletar_dagger_curvas(modelo_bc, mapa="CSCC", steps_rollout=900, fracao_top_erro=0.55, seed_base=400, trafego=0.12, beta=0.45):
+    env = criar_ambiente_bc(mapa=mapa, horizonte=300, semente=0, trafego=trafego)
+    rng = np.random.default_rng(seed_base)
     candidatos = []
     ep = 0
     try:
@@ -35,8 +37,9 @@ def coletar_dagger_curvas(modelo_bc, mapa="CCCCC", steps_rollout=900, fracao_top
             erro_steer = float(abs(pred[0] - exp_act[0]))
             candidatos.append((erro_mse, erro_steer, x_proc, exp_act))
 
-            # Executa a acao da politica BC aprendida para visitar os estados fora da distribuicao
-            obs, _, done, trunc, _ = env.step(pred)
+            # Mistura DAgger (Ross et al.): combina visitas da politica BC com recuperacao do perito ao longo da curva
+            acao_exec = exp_act if float(rng.random()) < beta else pred
+            obs, _, done, trunc, _ = env.step(acao_exec)
             if done or trunc:
                 ep += 1
                 obs, _ = env.reset(seed=seed_base + ep)
@@ -53,14 +56,16 @@ def coletar_dagger_curvas(modelo_bc, mapa="CCCCC", steps_rollout=900, fracao_top
     return xs_novo, ys_novo, mae_steer_medio, mae_steer_top
 
 
-# Avalia politica BC + erro de steering contra o perito em um mapa especifico
-def avaliar_bc_com_mae(modelo_bc, mapa, nome_cenario, seeds=(301, 302, 303, 304, 305), max_steps=300):
-    env = criar_ambiente_bc(mapa=mapa, horizonte=max_steps, semente=0, trafego=0.0)
+# Avalia politica BC + erro de steering contra o perito e captura layout da rota visto de cima
+def avaliar_bc_com_mae(modelo_bc, mapa, nome_cenario, seeds=(301, 302, 303, 304, 305), max_steps=300, trafego=0.15, max_topdowns=2):
+    env = criar_ambiente_bc(mapa=mapa, horizonte=max_steps, semente=0, trafego=trafego)
     registros = []
     erros_steer = []
+    paineis_td = []
     try:
         for ep_idx, seed in enumerate(seeds, start=1):
             obs, _ = env.reset(seed=int(seed))
+            qtd_veiculos = len(env.engine.traffic_manager.vehicles) if hasattr(env.engine, "traffic_manager") else 0
             pos_ant = np.array(env.agent.position[:2], dtype=np.float64)
             dist_total = 0.0
             colisoes = 0
@@ -98,12 +103,23 @@ def avaliar_bc_com_mae(modelo_bc, mapa, nome_cenario, seeds=(301, 302, 303, 304,
                 if done or trunc:
                     break
 
+            if len(paineis_td) < max_topdowns:
+                td = capturar_layout_topdown(env, tamanho=(480, 480), scaling=2.0)
+                if "Aval Reta" in nome_cenario:
+                    tag = "Reta"
+                elif "Antes" in nome_cenario:
+                    tag = "Antes DAgger"
+                else:
+                    tag = "Apos DAgger"
+                paineis_td.append((f"{tag} (s={seed} | {qtd_veiculos} carros | {dist_total:.0f}m)", td))
+
             erros_steer.extend(erros_ep)
             registros.append(
                 {
                     "politica": nome_cenario,
                     "episodio": ep_idx,
                     "seed": int(seed),
+                    "veiculos_trafego": int(qtd_veiculos),
                     "steps": steps_ep,
                     "distancia_m": round(dist_total, 2),
                     "colisoes": int(colisoes),
@@ -113,7 +129,7 @@ def avaliar_bc_com_mae(modelo_bc, mapa, nome_cenario, seeds=(301, 302, 303, 304,
             )
     finally:
         env.close()
-    return registros, float(np.mean(erros_steer)) if erros_steer else 0.0
+    return registros, float(np.mean(erros_steer)) if erros_steer else 0.0, paineis_td
 
 
 def main():
@@ -129,9 +145,14 @@ def main():
 
     tf.keras.utils.set_random_seed(42)
 
-    # 1) Treina modelo apenas com demonstracoes em pista reta (SSSSSS)
+    # 1) Treina modelo apenas com demonstracoes em pista reta (SSSSSS) com trafego ativo (density=0.12)
     x_reta, y_reta, g_reta = coletar_demonstracoes(
-        mapa="SSSSSS", total_steps=int(args.steps_reta), horizonte=350, seed_base=10, retornar_grupos=True
+        mapa="SSSSSS",
+        total_steps=int(args.steps_reta),
+        horizonte=350,
+        seed_base=10,
+        trafego=0.12,
+        retornar_grupos=True,
     )
     x_tr_r, y_tr_r, x_va_r, y_va_r = dividir_por_episodio(x_reta, y_reta, g_reta, frac_val=0.20, seed=42)
     modelo = construir_cnn_bc(input_shape=x_reta.shape[1:], lr=1e-3)
@@ -146,23 +167,25 @@ def main():
     )
 
     seeds_eval = (301, 302, 303, 304, 305)
-    reg_reta, _ = avaliar_bc_com_mae(modelo, "SSSSSS", "BC (Treino Reta -> Aval Reta)", seeds=seeds_eval, max_steps=300)
-    reg_antes_dagger, _ = avaliar_bc_com_mae(modelo, "CCCCC", "BC Antes DAgger (Curvas)", seeds=seeds_eval, max_steps=300)
-
-    # 2) DAgger simplificado: coleta correcoes do perito nos estados de maior erro em curvas (CCCCC)
-    xs_agg, ys_agg, erro_medio_rollout, erro_top_rollout = coletar_dagger_curvas(
-        modelo, mapa="CCCCC", steps_rollout=900, fracao_top_erro=0.45, seed_base=400
+    reg_reta, _, td_reta = avaliar_bc_com_mae(
+        modelo, "SSSSSS", "BC (Treino Reta -> Aval Reta)", seeds=seeds_eval, max_steps=300, trafego=0.12, max_topdowns=1
+    )
+    # Avaliacao fora da distribuicao em rotas procedurais aleatorias com curvas e trafego (map="CSCC")
+    reg_antes_dagger, _, td_antes = avaliar_bc_com_mae(
+        modelo, "CSCC", "BC Antes DAgger (Curvas Aleat.)", seeds=seeds_eval, max_steps=300, trafego=0.12, max_topdowns=1
     )
 
-    # Aplica espelhamento horizontal nas correcoes de curva para cobrir curvas a esquerda e direita
-    xs_agg_flip = xs_agg[:, :, ::-1, :]
-    ys_agg_flip = ys_agg.copy()
-    ys_agg_flip[:, 0] *= -1.0
-    xs_curva_aug = np.concatenate([xs_agg, xs_agg_flip], axis=0)
-    ys_curva_aug = np.concatenate([ys_agg, ys_agg_flip], axis=0)
+    # 2) DAgger simplificado: coleta correcoes do perito nos estados de maior erro em curvas aleatorias
+    xs_agg, ys_agg, erro_medio_rollout, erro_top_rollout = coletar_dagger_curvas(
+        modelo, mapa="CSCC", steps_rollout=1000, fracao_top_erro=0.60, seed_base=400, trafego=0.12, beta=0.50
+    )
+
+    # Sem flip horizontal em vias com trafego (preserva mao direita e posicao real da faixa amarela central)
+    xs_curva_aug = np.concatenate([xs_agg, xs_agg], axis=0)
+    ys_curva_aug = np.concatenate([ys_agg, ys_agg], axis=0)
 
     rng_shuf = np.random.default_rng(42)
-    idx_reta_keep = rng_shuf.choice(len(x_reta), size=min(len(x_reta), len(xs_curva_aug)), replace=False)
+    idx_reta_keep = rng_shuf.choice(len(x_reta), size=min(len(x_reta), len(xs_agg)), replace=False)
     x_comb = np.concatenate([x_reta[idx_reta_keep], xs_curva_aug], axis=0)
     y_comb = np.concatenate([y_reta[idx_reta_keep], ys_curva_aug], axis=0)
     perm = rng_shuf.permutation(len(x_comb))
@@ -171,7 +194,7 @@ def main():
 
     # Retreina por exatamente 5 epocas incorporando os estados criticos corrigidos pelo perito
     modelo.compile(
-        optimizer=keras.optimizers.Adam(learning_rate=6e-4),
+        optimizer=keras.optimizers.Adam(learning_rate=5e-4),
         loss="mse",
         metrics=["mae"],
     )
@@ -185,19 +208,28 @@ def main():
         verbose=0,
     )
 
-    # 3) Avalia novamente em pista com curvas (CCCCC) apos DAgger nas mesmas 5 seeds
-    reg_apos_dagger, _ = avaliar_bc_com_mae(modelo, "CCCCC", "BC Apos DAgger (Curvas)", seeds=seeds_eval, max_steps=300)
+    # 3) Avalia novamente nas mesmas 5 rotas procedurais com curvas e trafego apos DAgger
+    reg_apos_dagger, _, td_apos = avaliar_bc_com_mae(
+        modelo, "CSCC", "BC Apos DAgger (Curvas Aleat.)", seeds=seeds_eval, max_steps=300, trafego=0.12, max_topdowns=2
+    )
 
     df_comp = pd.DataFrame(reg_reta + reg_antes_dagger + reg_apos_dagger)
     caminho_csv = BASE_DIR / "tp3-3b_dagger_comparacao.csv"
     df_comp.to_csv(caminho_csv, index=False)
 
+    caminho_td = BASE_DIR / "tp3-3b_layout_rotas_topdown.png"
+    paineis_td_total = td_reta + td_antes + td_apos
+    if paineis_td_total:
+        criar_painel_opencv(paineis_td_total, caminho_td, largura=440, altura=440, colunas=2)
+
+    media_carros = float(df_comp["veiculos_trafego"].mean())
     print("=== TP3 - Exercicio 3B: Distribution Shift e DAgger Simplificado ===")
-    print(f"Amostras pista reta        : {len(x_reta)} | Estados criticos agregados (DAgger): {len(xs_agg)} ({len(xs_curva_aug)} c/ flip)")
-    print(f"Erro rollout curvas (antes): MAE={erro_medio_rollout:.4f} (Top 45% criticos = {erro_top_rollout:.4f})\n")
+    print(f"Ambiente MetaDrive         : Reta (SSSSSS) -> Curvas Aleatorias (CSCC) | traffic_density=0.12 (~{media_carros:.1f} carros/ep)")
+    print(f"Amostras pista reta        : {len(x_reta)} | Estados criticos agregados (DAgger): {len(xs_agg)} (peso 2x sem flip)")
+    print(f"Erro rollout curvas (antes): MAE={erro_medio_rollout:.4f} (Top 60% criticos = {erro_top_rollout:.4f})\n")
     print(f"{'Cenario / Politica':<32} | {'Dist. Media (m)':>15} | {'Total Colisoes':>14} | {'Perm. Faixa (%)':>15} | {'MAE Steer':>10}")
     print("-" * 98)
-    for nome_c in ("BC (Treino Reta -> Aval Reta)", "BC Antes DAgger (Curvas)", "BC Apos DAgger (Curvas)"):
+    for nome_c in ("BC (Treino Reta -> Aval Reta)", "BC Antes DAgger (Curvas Aleat.)", "BC Apos DAgger (Curvas Aleat.)"):
         sub = df_comp[df_comp["politica"] == nome_c]
         print(
             f"{nome_c:<32} | {sub['distancia_m'].mean():>15.2f} | "
@@ -216,16 +248,16 @@ def main():
     axes[0].grid(alpha=0.3)
     axes[0].legend()
 
-    nomes_bar = ["Reta\n(In-Dist)", "Curvas\n(Antes DAgger)", "Curvas\n(Apos DAgger)"]
+    nomes_bar = ["Reta\n(In-Dist)", "Curvas Aleat.\n(Antes DAgger)", "Curvas Aleat.\n(Apos DAgger)"]
     maes_bar = [
         df_comp[df_comp["politica"] == "BC (Treino Reta -> Aval Reta)"]["mae_steer_vs_perito"].mean(),
-        df_comp[df_comp["politica"] == "BC Antes DAgger (Curvas)"]["mae_steer_vs_perito"].mean(),
-        df_comp[df_comp["politica"] == "BC Apos DAgger (Curvas)"]["mae_steer_vs_perito"].mean(),
+        df_comp[df_comp["politica"] == "BC Antes DAgger (Curvas Aleat.)"]["mae_steer_vs_perito"].mean(),
+        df_comp[df_comp["politica"] == "BC Apos DAgger (Curvas Aleat.)"]["mae_steer_vs_perito"].mean(),
     ]
     dists_bar = [
         df_comp[df_comp["politica"] == "BC (Treino Reta -> Aval Reta)"]["distancia_m"].mean(),
-        df_comp[df_comp["politica"] == "BC Antes DAgger (Curvas)"]["distancia_m"].mean(),
-        df_comp[df_comp["politica"] == "BC Apos DAgger (Curvas)"]["distancia_m"].mean(),
+        df_comp[df_comp["politica"] == "BC Antes DAgger (Curvas Aleat.)"]["distancia_m"].mean(),
+        df_comp[df_comp["politica"] == "BC Apos DAgger (Curvas Aleat.)"]["distancia_m"].mean(),
     ]
     cores_bar = ["#0275D8", "#D9534F", "#2E8B57"]
 
@@ -245,20 +277,20 @@ def main():
     axes[2].set_ylabel("Distancia Media (m)")
     axes[2].grid(axis="y", alpha=0.3)
 
-    fig.suptitle("TP3-3B: Impacto do Distribution Shift (SSSSSS -> CCCCC) e Mitigacao com DAgger", fontsize=13, fontweight="bold")
+    fig.suptitle("TP3-3B: Distribution Shift (Reta -> Rotas Aleatorias c/ Trafego) e DAgger", fontsize=13, fontweight="bold")
     fig.tight_layout()
     caminho_fig = BASE_DIR / "tp3-3b_dagger_evolucao.png"
     fig.savefig(caminho_fig, dpi=150, bbox_inches="tight")
 
     # Fragilidade do BC simples e motivacao para Aprendizado por Reforco (RL):
     # - Em BC supervisionado, assume-se dados i.i.d.; porem, em malha fechada, qualquer pequeno
-    #   erro de predicao leva o veiculo a estados fora da distribuicao de treino (ex: borda de curva),
+    #   erro de predicao leva o veiculo a estados fora da distribuicao de treino (ex: curvas e trafego),
     #   onde o modelo nunca viu demonstracoes de recuperacao, causando erro composto quadratico O(T^2).
     # - O DAgger mitiga esse efeito consultando o perito online nos estados visitados pela propria
     #   politica, mas ainda depende de um oraculo perito disponivel e nao otimiza recompensas de
     #   longo prazo. Isso motiva o Aprendizado por Reforco (RL), onde o agente explora e aprende
     #   diretamente a partir da funcao de recompensa e penalidades de colisao/saida de pista.
-    print(f"\nArquivos salvos: {caminho_fig.name}, {caminho_csv.name}")
+    print(f"\nArquivos salvos: {caminho_fig.name}, {caminho_td.name}, {caminho_csv.name}")
 
     if args.auto:
         plt.close("all")

@@ -146,51 +146,53 @@ Arquivos salvos: tp3-2b_lr_schedules.png, tp3-2b_resultados.csv
 
 ## 4. Exercício 3 — Behavioral Cloning e DAgger no MetaDrive
 
-### 4.1 Item A: Coleta em Rotas Aleatórias com Tráfego e Behavioral Cloning (`ex3a.py`)
-- **Decisões técnicas:** Coleta de `2.000` pares `(frame BGR 66x160x3, [steering, throttle])` com o agente perito PPO em **rotas procedurais aleatórias (`map=4`) com tráfego ativo (`traffic_density=0.22`, média de `27,6` carros por episódio)**, split por episódio inteiro, espelhamento horizontal no treino (`3.200` amostras) e avaliação do modelo carregado (`tp3-3a_bc_model.keras`) em 5 episódios (`seeds 101..105`), registrando feed frontal com veículos e o layout visto de cima (`top_down`).
+### 4.1 Item A: Coleta em Rotas Aleatórias com Tráfego, Detecções da Câmera e Behavioral Cloning (`ex3a.py`)
+- **Decisões técnicas:** Coleta de `2.000` pares `(frame BGR 66x160x3, [steering, throttle])` com o agente perito PPO em **rotas procedurais aleatórias (`map=4`) com tráfego ativo (`traffic_density=0.22`, média de `27,6` carros por episódio)**, split por episódio inteiro, espelhamento horizontal no treino (`3.200` amostras) e avaliação em resolução `480×288` do modelo carregado (`tp3-3a_bc_model.keras`) em 5 episódios (`seeds 101..105`). O feed da câmera frontal exibe em tempo real **o que a câmera detectou**: veículos/obstáculos com caixas delimitadoras e confianças (`YOLOv8n`), segmentos de faixas da via (`HLS + Canny + HoughLinesP`) e vetor de steering predito pela CNN, acompanhado do layout da rota visto de cima (`top_down`).
 - **Saída real de terminal:**
 
 ```text
 PS C:\Users\Lucas\Documents\codes\BlocoRobotica\VeiculosAutonomos\tp3> python ex3a.py --auto
 === TP3 - Exercicio 3A: Behavioral Cloning no MetaDrive ===
 Ambiente MetaDrive     : Rotas procedurais aleatorias (map=4) | traffic_density=0.22 (~27.6 carros/ep)
-Dataset coletado       : 2000 pares originais (3200 treino c/ flip) | Epocas=9
-Melhor Val Loss (MSE)  : 0.07166
+Dataset coletado       : 2000 pares originais (3200 treino c/ flip) | Epocas=22
+Melhor Val Loss (MSE)  : 0.06434
+Deteccoes da Camera    : 380 veiculos (YOLOv8n) em 126 frames | Media faixas/frame: 15.1
 
 Politica                   | Dist. Media (m) | Total Colisoes | Perm. Faixa (%)
 --------------------------------------------------------------------------------
 Aleatoria                  |           23.77 |              0 |         100.00%
-Behavioral Cloning (CNN)   |           69.58 |             10 |         100.00%
-Perito (PPO)               |          217.66 |             17 |         100.00%
+Behavioral Cloning (CNN)   |           93.67 |             23 |         100.00%
+Perito (PPO)               |          208.65 |             19 |         100.00%
 
 Arquivos salvos: tp3-3a_comparacao_5_episodios.csv, tp3-3a_feed_bc.png, tp3-3a_layout_rotas_topdown.png, tp3-3a_rollout_bc.mp4
 ```
 
-![Feed Behavioral Cloning](tp3-3a_feed_bc.png)
+![Feed Camera com Deteccoes Ex 3A](tp3-3a_feed_bc.png)
 ![Layout Rotas Aleatorias Top-Down Ex 3A](tp3-3a_layout_rotas_topdown.png)
 
-### 4.2 Item B: Distribution Shift e DAgger Simplificado em Rotas com Curvas e Tráfego (`ex3b.py`)
-- **Decisões técnicas:** Modelo treinado exclusivamente em pista reta (`map="SSSSSS"`, `1.200` steps) com tráfego (`traffic_density=0.12`, média `~12,9` carros/ep) e avaliado em 5 rotas procedurais aleatórias com curvas e tráfego (`map="CSCC"`). No DAgger simplificado (mistura $\beta=0,50$ Ross et al.), coletou-se `600` estados críticos de alto erro (peso `2×` sem flip horizontal para preservar a mão direita e a posição da faixa amarela central) e retreinou-se por exatamente `5` épocas.
+### 4.2 Item B: Distribution Shift, Detecções da Câmera e DAgger em Rotas com Curvas e Tráfego (`ex3b.py`)
+- **Decisões técnicas:** Modelo treinado exclusivamente em pista reta (`map="SSSSSS"`, `1.200` steps) com tráfego (`traffic_density=0.12`, média `~12,9` carros/ep) em resolução `480×288` e avaliado em 5 rotas procedurais aleatórias com curvas e tráfego (`map="CSCC"`). No DAgger simplificado (mistura $\beta=0,50$ Ross et al.), coletou-se `600` estados críticos de alto erro (total `1.800` amostras sem flip horizontal para preservar a mão direita) e retreinou-se por exatamente `5` épocas preservando os melhores pesos de validação. O painel `tp3-3b_feed_camera_deteccoes.png` mostra os veículos e faixas detectados pela câmera junto às setas de steering do BC (verde) vs Perito (magenta).
 - **Saída real de terminal:**
 
 ```text
 PS C:\Users\Lucas\Documents\codes\BlocoRobotica\VeiculosAutonomos\tp3> python ex3b.py --auto
 === TP3 - Exercicio 3B: Distribution Shift e DAgger Simplificado ===
 Ambiente MetaDrive         : Reta (SSSSSS) -> Curvas Aleatorias (CSCC) | traffic_density=0.12 (~12.9 carros/ep)
-Amostras pista reta        : 1200 | Estados criticos agregados (DAgger): 600 (peso 2x sem flip)
-Erro rollout curvas (antes): MAE=0.0838 (Top 60% criticos = 0.1058)
+Amostras pista reta        : 1200 | Estados criticos agregados (DAgger): 600 (total=1800)
+Erro rollout curvas (antes): MAE=0.0791 (Top 60% criticos = 0.0921)
 
 Cenario / Politica               | Dist. Media (m) | Total Colisoes | Perm. Faixa (%) |  MAE Steer
 --------------------------------------------------------------------------------------------------
-BC (Treino Reta -> Aval Reta)    |           52.92 |              0 |         100.00% |     0.0902
-BC Antes DAgger (Curvas Aleat.)  |           59.14 |              0 |         100.00% |     0.1086
-BC Apos DAgger (Curvas Aleat.)   |           68.34 |              0 |         100.00% |     0.1031
+BC (Treino Reta -> Aval Reta)    |          100.08 |              0 |         100.00% |     0.0848
+BC Antes DAgger (Curvas Aleat.)  |           57.11 |              1 |         100.00% |     0.0937
+BC Apos DAgger (Curvas Aleat.)   |           69.05 |              0 |         100.00% |     0.1139
 
-Arquivos salvos: tp3-3b_dagger_evolucao.png, tp3-3b_layout_rotas_topdown.png, tp3-3b_dagger_comparacao.csv
+Arquivos salvos: tp3-3b_dagger_evolucao.png, tp3-3b_layout_rotas_topdown.png, tp3-3b_feed_camera_deteccoes.png, tp3-3b_dagger_comparacao.csv
 ```
 
-- **Discussão (Distribution Shift e Motivação para RL):** Ao transferir o agente treinado apenas em retas para curvas procedurais com tráfego, o erro de steering contra o perito subiu `+20,4%` (`0,0902 -> 0,1086`), evidenciando o *distribution shift* em malha fechada (erro composto `O(T^2)` fora da distribuição de treino). Após 1 rodada de DAgger (5 épocas), a distância média nas curvas cresceu `+15,6%` (`59,14 m -> 68,34 m`) e o `MAE Steer` recuou para `0,1031` com `0` colisões. Ainda assim, a dependência de um perito online e a ausência de otimização de recompensas de longo prazo motivam o **Aprendizado por Reforço (RL)** para políticas robustas de recuperação e navegação em tráfego.
+- **Discussão (Distribution Shift e Motivação para RL):** Ao transferir o agente treinado apenas em retas para curvas procedurais com tráfego, a distância média caiu `-42,9%` (`100,08 m -> 57,11 m`, com `1` colisão), evidenciando o *distribution shift* em malha fechada (erro composto `O(T^2)` fora da distribuição de treino). Após 1 rodada de DAgger (5 épocas), a distância média nas curvas cresceu `+20,9%` (`57,11 m -> 69,05 m`) zerando as colisões (`1 -> 0`). Ainda assim, a dependência de um perito online e a ausência de otimização de recompensas de longo prazo motivam o **Aprendizado por Reforço (RL)** para políticas robustas de recuperação e navegação em tráfego.
 
+![Feed Camera com Deteccoes Ex 3B](tp3-3b_feed_camera_deteccoes.png)
 ![Evolucao DAgger](tp3-3b_dagger_evolucao.png)
 ![Layout Rotas Top-Down Ex 3B](tp3-3b_layout_rotas_topdown.png)
 

@@ -17,12 +17,18 @@ from ex3a import (
     extrair_frame_bgr,
     prever_acao_rapida,
 )
-from utils import BASE_DIR, criar_painel_opencv, preprocessar_dave2
+from utils import (
+    BASE_DIR,
+    anotar_deteccoes_camera,
+    carregar_modelo_yolo,
+    criar_painel_opencv,
+    preprocessar_dave2,
+)
 
 
-# Executa rollout DAgger (mistura beta=0.45 perito/BC) em curvas aleatorias com trafego coletando estados de alto erro
-def coletar_dagger_curvas(modelo_bc, mapa="CSCC", steps_rollout=900, fracao_top_erro=0.55, seed_base=400, trafego=0.12, beta=0.45):
-    env = criar_ambiente_bc(mapa=mapa, horizonte=300, semente=0, trafego=trafego)
+# Executa rollout DAgger (mistura beta=0.50 perito/BC) em curvas aleatorias com trafego coletando estados de alto erro
+def coletar_dagger_curvas(modelo_bc, mapa="CSCC", steps_rollout=1000, fracao_top_erro=0.60, seed_base=400, trafego=0.12, beta=0.50, resolucao=(480, 288)):
+    env = criar_ambiente_bc(mapa=mapa, horizonte=300, semente=0, trafego=trafego, resolucao=resolucao)
     rng = np.random.default_rng(seed_base)
     candidatos = []
     ep = 0
@@ -56,12 +62,25 @@ def coletar_dagger_curvas(modelo_bc, mapa="CSCC", steps_rollout=900, fracao_top_
     return xs_novo, ys_novo, mae_steer_medio, mae_steer_top
 
 
-# Avalia politica BC + erro de steering contra o perito e captura layout da rota visto de cima
-def avaliar_bc_com_mae(modelo_bc, mapa, nome_cenario, seeds=(301, 302, 303, 304, 305), max_steps=300, trafego=0.15, max_topdowns=2):
-    env = criar_ambiente_bc(mapa=mapa, horizonte=max_steps, semente=0, trafego=trafego)
+# Avalia politica BC + erro de steering contra perito, capturando deteccoes da camera e layout top-down
+def avaliar_bc_com_mae(
+    modelo_bc,
+    mapa,
+    nome_cenario,
+    modelo_yolo=None,
+    seeds=(301, 302, 303, 304, 305),
+    max_steps=300,
+    trafego=0.12,
+    max_topdowns=2,
+    max_cam_frames=2,
+):
+    res_cam = (480, 288)
+    env = criar_ambiente_bc(mapa=mapa, horizonte=max_steps, semente=0, trafego=trafego, resolucao=res_cam)
     registros = []
     erros_steer = []
     paineis_td = []
+    frames_cam_det = []
+    frames_cam_fb = []
     try:
         for ep_idx, seed in enumerate(seeds, start=1):
             obs, _ = env.reset(seed=int(seed))
@@ -74,11 +93,33 @@ def avaliar_bc_com_mae(modelo_bc, mapa, nome_cenario, seeds=(301, 302, 303, 304,
             steps_ep = 0
             erros_ep = []
 
-            for _ in range(max_steps):
+            if "Aval Reta" in nome_cenario:
+                tag = "Reta"
+            elif "Antes" in nome_cenario:
+                tag = "Antes DAgger"
+            else:
+                tag = "Apos DAgger"
+
+            for st in range(max_steps):
                 frame_bgr = extrair_frame_bgr(obs)
                 pred = prever_acao_rapida(modelo_bc, frame_bgr)
                 exp_act = acao_perito(env.agent)
                 erros_ep.append(float(abs(pred[0] - exp_act[0])))
+
+                if modelo_yolo is not None and max_cam_frames > 0 and st % 12 == 6 and (len(frames_cam_det) < max_cam_frames * 3):
+                    vis_det, dets, n_faixas = anotar_deteccoes_camera(
+                        frame_bgr,
+                        modelo_yolo,
+                        steering=pred[0],
+                        throttle=pred[1],
+                        steering_ref=exp_act[0],
+                        conf_min=0.16,
+                    )
+                    lbl = f"{tag} s={seed} | Obj={len(dets)} BC={pred[0]:+.2f} Exp={exp_act[0]:+.2f}"
+                    if len(dets) > 0:
+                        frames_cam_det.append((lbl, vis_det))
+                    elif len(frames_cam_fb) < max_cam_frames:
+                        frames_cam_fb.append((lbl, vis_det))
 
                 obs, _, done, trunc, info = env.step(pred)
                 steps_ep += 1
@@ -105,12 +146,6 @@ def avaliar_bc_com_mae(modelo_bc, mapa, nome_cenario, seeds=(301, 302, 303, 304,
 
             if len(paineis_td) < max_topdowns:
                 td = capturar_layout_topdown(env, tamanho=(480, 480), scaling=2.0)
-                if "Aval Reta" in nome_cenario:
-                    tag = "Reta"
-                elif "Antes" in nome_cenario:
-                    tag = "Antes DAgger"
-                else:
-                    tag = "Apos DAgger"
                 paineis_td.append((f"{tag} (s={seed} | {qtd_veiculos} carros | {dist_total:.0f}m)", td))
 
             erros_steer.extend(erros_ep)
@@ -129,7 +164,16 @@ def avaliar_bc_com_mae(modelo_bc, mapa, nome_cenario, seeds=(301, 302, 303, 304,
             )
     finally:
         env.close()
-    return registros, float(np.mean(erros_steer)) if erros_steer else 0.0, paineis_td
+
+    sel_cam = []
+    if max_cam_frames > 0:
+        if len(frames_cam_det) >= max_cam_frames:
+            idxs = np.linspace(0, len(frames_cam_det) - 1, max_cam_frames, dtype=int)
+            sel_cam = [frames_cam_det[int(i)] for i in idxs]
+        else:
+            sel_cam = (frames_cam_det + frames_cam_fb)[:max_cam_frames]
+
+    return registros, float(np.mean(erros_steer)) if erros_steer else 0.0, paineis_td, sel_cam
 
 
 def main():
@@ -144,8 +188,9 @@ def main():
     import matplotlib.pyplot as plt
 
     tf.keras.utils.set_random_seed(42)
+    modelo_yolo = carregar_modelo_yolo()
 
-    # 1) Treina modelo apenas com demonstracoes em pista reta (SSSSSS) com trafego ativo (density=0.12)
+    # 1) Treina modelo apenas com demonstracoes em pista reta (SSSSSS) em 480x288 com trafego ativo
     x_reta, y_reta, g_reta = coletar_demonstracoes(
         mapa="SSSSSS",
         total_steps=int(args.steps_reta),
@@ -153,6 +198,7 @@ def main():
         seed_base=10,
         trafego=0.12,
         retornar_grupos=True,
+        resolucao=(480, 288),
     )
     x_tr_r, y_tr_r, x_va_r, y_va_r = dividir_por_episodio(x_reta, y_reta, g_reta, frac_val=0.20, seed=42)
     modelo = construir_cnn_bc(input_shape=x_reta.shape[1:], lr=1e-3)
@@ -167,36 +213,40 @@ def main():
     )
 
     seeds_eval = (301, 302, 303, 304, 305)
-    reg_reta, _, td_reta = avaliar_bc_com_mae(
-        modelo, "SSSSSS", "BC (Treino Reta -> Aval Reta)", seeds=seeds_eval, max_steps=300, trafego=0.12, max_topdowns=1
+    reg_reta, _, td_reta, _ = avaliar_bc_com_mae(
+        modelo, "SSSSSS", "BC (Treino Reta -> Aval Reta)", seeds=seeds_eval, max_steps=300, trafego=0.12, max_topdowns=1, max_cam_frames=0
     )
     # Avaliacao fora da distribuicao em rotas procedurais aleatorias com curvas e trafego (map="CSCC")
-    reg_antes_dagger, _, td_antes = avaliar_bc_com_mae(
-        modelo, "CSCC", "BC Antes DAgger (Curvas Aleat.)", seeds=seeds_eval, max_steps=300, trafego=0.12, max_topdowns=1
+    reg_antes_dagger, _, td_antes, cam_antes = avaliar_bc_com_mae(
+        modelo,
+        "CSCC",
+        "BC Antes DAgger (Curvas Aleat.)",
+        modelo_yolo=modelo_yolo,
+        seeds=seeds_eval,
+        max_steps=300,
+        trafego=0.12,
+        max_topdowns=1,
+        max_cam_frames=2,
     )
 
     # 2) DAgger simplificado: coleta correcoes do perito nos estados de maior erro em curvas aleatorias
     xs_agg, ys_agg, erro_medio_rollout, erro_top_rollout = coletar_dagger_curvas(
-        modelo, mapa="CSCC", steps_rollout=1000, fracao_top_erro=0.60, seed_base=400, trafego=0.12, beta=0.50
+        modelo, mapa="CSCC", steps_rollout=1000, fracao_top_erro=0.60, seed_base=400, trafego=0.12, beta=0.50, resolucao=(480, 288)
     )
 
     # Sem flip horizontal em vias com trafego (preserva mao direita e posicao real da faixa amarela central)
-    xs_curva_aug = np.concatenate([xs_agg, xs_agg], axis=0)
-    ys_curva_aug = np.concatenate([ys_agg, ys_agg], axis=0)
-
+    # Agrega todos os estados retos com os estados criticos corrigidos pelo perito (peso 1x sem distorcer picos)
     rng_shuf = np.random.default_rng(42)
-    idx_reta_keep = rng_shuf.choice(len(x_reta), size=min(len(x_reta), len(xs_agg)), replace=False)
-    x_comb = np.concatenate([x_reta[idx_reta_keep], xs_curva_aug], axis=0)
-    y_comb = np.concatenate([y_reta[idx_reta_keep], ys_curva_aug], axis=0)
+    x_comb = np.concatenate([x_reta, xs_agg], axis=0)
+    y_comb = np.concatenate([y_reta, ys_agg], axis=0)
     perm = rng_shuf.permutation(len(x_comb))
     x_comb = x_comb[perm]
     y_comb = y_comb[perm]
 
-    # Retreina por exatamente 5 epocas incorporando os estados criticos corrigidos pelo perito
-    modelo.compile(
-        optimizer=keras.optimizers.Adam(learning_rate=5e-4),
-        loss="mse",
-        metrics=["mae"],
+    # Retreina por exatamente 5 epocas mantendo o otimizador aquecido e preservando os melhores pesos de validacao
+    modelo.optimizer.learning_rate.assign(3e-4)
+    cb_best = keras.callbacks.EarlyStopping(
+        monitor="val_loss", patience=5, restore_best_weights=True, verbose=0
     )
     hist_dagger = modelo.fit(
         x_comb,
@@ -205,12 +255,21 @@ def main():
         batch_size=32,
         validation_split=0.15,
         shuffle=True,
+        callbacks=[cb_best],
         verbose=0,
     )
 
     # 3) Avalia novamente nas mesmas 5 rotas procedurais com curvas e trafego apos DAgger
-    reg_apos_dagger, _, td_apos = avaliar_bc_com_mae(
-        modelo, "CSCC", "BC Apos DAgger (Curvas Aleat.)", seeds=seeds_eval, max_steps=300, trafego=0.12, max_topdowns=2
+    reg_apos_dagger, _, td_apos, cam_apos = avaliar_bc_com_mae(
+        modelo,
+        "CSCC",
+        "BC Apos DAgger (Curvas Aleat.)",
+        modelo_yolo=modelo_yolo,
+        seeds=seeds_eval,
+        max_steps=300,
+        trafego=0.12,
+        max_topdowns=2,
+        max_cam_frames=2,
     )
 
     df_comp = pd.DataFrame(reg_reta + reg_antes_dagger + reg_apos_dagger)
@@ -222,10 +281,15 @@ def main():
     if paineis_td_total:
         criar_painel_opencv(paineis_td_total, caminho_td, largura=440, altura=440, colunas=2)
 
+    caminho_cam = BASE_DIR / "tp3-3b_feed_camera_deteccoes.png"
+    paineis_cam_total = cam_antes + cam_apos
+    if paineis_cam_total:
+        criar_painel_opencv(paineis_cam_total, caminho_cam, largura=460, altura=276, colunas=2)
+
     media_carros = float(df_comp["veiculos_trafego"].mean())
     print("=== TP3 - Exercicio 3B: Distribution Shift e DAgger Simplificado ===")
     print(f"Ambiente MetaDrive         : Reta (SSSSSS) -> Curvas Aleatorias (CSCC) | traffic_density=0.12 (~{media_carros:.1f} carros/ep)")
-    print(f"Amostras pista reta        : {len(x_reta)} | Estados criticos agregados (DAgger): {len(xs_agg)} (peso 2x sem flip)")
+    print(f"Amostras pista reta        : {len(x_reta)} | Estados criticos agregados (DAgger): {len(xs_agg)} (total={len(x_comb)})")
     print(f"Erro rollout curvas (antes): MAE={erro_medio_rollout:.4f} (Top 60% criticos = {erro_top_rollout:.4f})\n")
     print(f"{'Cenario / Politica':<32} | {'Dist. Media (m)':>15} | {'Total Colisoes':>14} | {'Perm. Faixa (%)':>15} | {'MAE Steer':>10}")
     print("-" * 98)
@@ -290,7 +354,7 @@ def main():
     #   politica, mas ainda depende de um oraculo perito disponivel e nao otimiza recompensas de
     #   longo prazo. Isso motiva o Aprendizado por Reforco (RL), onde o agente explora e aprende
     #   diretamente a partir da funcao de recompensa e penalidades de colisao/saida de pista.
-    print(f"\nArquivos salvos: {caminho_fig.name}, {caminho_td.name}, {caminho_csv.name}")
+    print(f"\nArquivos salvos: {caminho_fig.name}, {caminho_td.name}, {caminho_cam.name}, {caminho_csv.name}")
 
     if args.auto:
         plt.close("all")

@@ -12,18 +12,25 @@ from tensorflow.keras import layers
 from metadrive import MetaDriveEnv
 from metadrive.component.sensors.rgb_camera import RGBCamera
 from metadrive.examples import expert
-from utils import BASE_DIR, criar_painel_opencv, preprocessar_dave2
+from utils import (
+    BASE_DIR,
+    anotar_deteccoes_camera,
+    carregar_modelo_yolo,
+    criar_painel_opencv,
+    preprocessar_dave2,
+)
 
 
-# Configura MetaDrive com rotas procedurais aleatorias (map=int), trafego ativo e RGBCamera 160x96
-def criar_ambiente_bc(mapa=4, render=False, horizonte=400, semente=0, trafego=0.22):
+# Configura MetaDrive com rotas procedurais aleatorias (map=int), trafego ativo e RGBCamera
+def criar_ambiente_bc(mapa=4, render=False, horizonte=400, semente=0, trafego=0.22, resolucao=(160, 96)):
+    largura, altura = int(resolucao[0]), int(resolucao[1])
     config = {
         "use_render": bool(render),
         "image_observation": True,
-        "window_size": (160, 96),
+        "window_size": (largura, altura),
         "norm_pixel": False,
         "stack_size": 1,
-        "sensors": {"rgb_camera": (RGBCamera, 160, 96)},
+        "sensors": {"rgb_camera": (RGBCamera, largura, altura)},
         "vehicle_config": {"image_source": "rgb_camera"},
         "map": mapa,
         "traffic_density": float(trafego),
@@ -111,8 +118,8 @@ def construir_cnn_bc(input_shape=(66, 160, 3), lr=1e-3):
 
 
 # Coleta pares (frame_preprocessado, acao_perito) em rotas aleatorias com trafego ativo
-def coletar_demonstracoes(mapa=4, total_steps=2000, horizonte=400, seed_base=10, trafego=0.22, retornar_grupos=False):
-    env = criar_ambiente_bc(mapa=mapa, horizonte=horizonte, semente=0, trafego=trafego)
+def coletar_demonstracoes(mapa=4, total_steps=2000, horizonte=400, seed_base=10, trafego=0.22, retornar_grupos=False, resolucao=(160, 96)):
+    env = criar_ambiente_bc(mapa=mapa, horizonte=horizonte, semente=0, trafego=trafego, resolucao=resolucao)
     xs, ys, grupos = [], [], []
     ep = 0
     try:
@@ -150,11 +157,12 @@ def dividir_por_episodio(xs, ys, grupos, frac_val=0.20, seed=42):
     return xs[~mask_val], ys[~mask_val], xs[mask_val], ys[mask_val]
 
 
-# Avalia politica em 5 episodios (rotas aleatorias com trafego) e captura feed + layout visto de cima
+# Avalia politica em 5 episodios (rotas aleatorias com trafego) registrando deteccoes da camera e top-down
 def avaliar_politica(
     env,
     tipo_politica,
     modelo_bc=None,
+    modelo_yolo=None,
     seeds=(101, 102, 103, 104, 105),
     max_steps=350,
     gravar_video=False,
@@ -163,12 +171,15 @@ def avaliar_politica(
 ):
     rng = np.random.default_rng(77)
     registros = []
-    melhor_frames_ep = []
-    melhor_dist_ep = -1.0
+    frames_com_det = []
+    frames_fallback = []
     paineis_topdown = []
+    total_objs_camera = 0
+    total_faixas_camera = 0
+    frames_inspecionados = 0
     writer = None
     if gravar_video and caminho_video is not None:
-        writer = cv2.VideoWriter(str(caminho_video), cv2.VideoWriter_fourcc(*"mp4v"), 15.0, (320, 192))
+        writer = cv2.VideoWriter(str(caminho_video), cv2.VideoWriter_fourcc(*"mp4v"), 15.0, (480, 288))
 
     try:
         for ep_idx, seed in enumerate(seeds, start=1):
@@ -180,7 +191,6 @@ def avaliar_politica(
             colisao_anterior = False
             steps_na_faixa = 0
             steps_ep = 0
-            frames_deste_ep = []
 
             for st in range(max_steps):
                 frame_bgr = extrair_frame_bgr(obs)
@@ -212,23 +222,46 @@ def avaliar_politica(
                 if na_faixa:
                     steps_na_faixa += 1
 
-                if tipo_politica == "Behavioral Cloning (CNN)":
-                    vis_raw = cv2.resize(frame_bgr, (320, 192), interpolation=cv2.INTER_NEAREST)
-                    frames_deste_ep.append((st + 1, float(act[0]), float(act[1]), vis_raw))
-                    if writer is not None and ep_idx == 1:
-                        vis_vid = vis_raw.copy()
-                        cv2.rectangle(vis_vid, (0, 0), (320, 28), (18, 24, 34), -1)
-                        cv2.putText(
-                            vis_vid,
-                            f"BC Ep1 St={st+1:03d} | steer={act[0]:+.2f} thr={act[1]:+.2f}",
-                            (8, 19),
-                            cv2.FONT_HERSHEY_SIMPLEX,
-                            0.45,
-                            (255, 255, 255),
-                            1,
-                            cv2.LINE_AA,
+                if tipo_politica == "Behavioral Cloning (CNN)" and modelo_yolo is not None:
+                    inspecionar = (ep_idx == 1 and writer is not None and st % 2 == 0) or (st % 15 == 5)
+                    if inspecionar:
+                        vis_det, dets, n_faixas = anotar_deteccoes_camera(
+                            frame_bgr, modelo_yolo, steering=act[0], throttle=act[1], conf_min=0.16
                         )
-                        writer.write(vis_vid)
+                        frames_inspecionados += 1
+                        total_objs_camera += len(dets)
+                        total_faixas_camera += n_faixas
+
+                        if writer is not None and ep_idx == 1:
+                            vis_vid = vis_det.copy()
+                            cv2.rectangle(vis_vid, (0, 0), (vis_vid.shape[1], 30), (18, 24, 34), -1)
+                            cv2.putText(
+                                vis_vid,
+                                f"BC Ep1 St={st+1:03d} | Obj={len(dets)} Faixas={n_faixas} | steer={act[0]:+.2f} thr={act[1]:+.2f}",
+                                (8, 21),
+                                cv2.FONT_HERSHEY_SIMPLEX,
+                                0.48,
+                                (255, 255, 255),
+                                1,
+                                cv2.LINE_AA,
+                            )
+                            writer.write(vis_vid)
+
+                        if len(dets) > 0:
+                            cls_top = dets[0][0]
+                            frames_com_det.append(
+                                (
+                                    ep_idx,
+                                    st + 1,
+                                    len(dets),
+                                    f"Ep{ep_idx} St{st+1} | {len(dets)} obj ({cls_top}) | steer={act[0]:+.2f}",
+                                    vis_det.copy(),
+                                )
+                            )
+                        elif len(frames_fallback) < 8:
+                            frames_fallback.append(
+                                (f"Ep{ep_idx} St{st+1} | Faixas={n_faixas} | steer={act[0]:+.2f}", vis_det.copy())
+                            )
 
                 if done or trunc:
                     break
@@ -238,10 +271,6 @@ def avaliar_politica(
                 paineis_topdown.append(
                     (f"Ep {ep_idx} (seed={seed} | {qtd_veiculos} carros | {dist_total:.1f}m)", td_img)
                 )
-
-            if tipo_politica == "Behavioral Cloning (CNN)" and dist_total > melhor_dist_ep and len(frames_deste_ep) >= 4:
-                melhor_dist_ep = dist_total
-                melhor_frames_ep = frames_deste_ep
 
             taxa_faixa = (steps_na_faixa / max(steps_ep, 1)) * 100.0
             registros.append(
@@ -260,14 +289,26 @@ def avaliar_politica(
         if writer is not None:
             writer.release()
 
+    # Seleciona 4 frames espacados com deteccoes reais da camera (veiculos + faixas + vetor steering)
     amostras_frames = []
-    if len(melhor_frames_ep) >= 4:
-        indices = np.linspace(0, len(melhor_frames_ep) - 1, 4, dtype=int)
-        for idx_f in indices:
-            st_num, st_ang, st_thr, img_f = melhor_frames_ep[int(idx_f)]
-            amostras_frames.append((f"Step {st_num} | steer={st_ang:+.2f} thr={st_thr:+.2f}", img_f))
+    if len(frames_com_det) >= 4:
+        idxs = np.linspace(0, len(frames_com_det) - 1, 4, dtype=int)
+        for i in idxs:
+            amostras_frames.append((frames_com_det[int(i)][3], frames_com_det[int(i)][4]))
+    else:
+        for item in frames_com_det:
+            amostras_frames.append((item[3], item[4]))
+        for item in frames_fallback:
+            if len(amostras_frames) >= 4:
+                break
+            amostras_frames.append(item)
 
-    return registros, amostras_frames, paineis_topdown
+    resumo_cam = {
+        "frames_inspecionados": frames_inspecionados,
+        "total_objs_camera": total_objs_camera,
+        "media_faixas_frame": round(total_faixas_camera / max(frames_inspecionados, 1), 1),
+    }
+    return registros, amostras_frames, paineis_topdown, resumo_cam
 
 
 def main():
@@ -319,23 +360,26 @@ def main():
     caminho_modelo = BASE_DIR / "tp3-3a_bc_model.keras"
     modelo.save(caminho_modelo)
     modelo_carregado = keras.models.load_model(caminho_modelo)
+    modelo_yolo = carregar_modelo_yolo()
 
     seeds_eval = (101, 102, 103, 104, 105)
     caminho_mp4 = BASE_DIR / "tp3-3a_rollout_bc.mp4"
-    env_eval = criar_ambiente_bc(mapa=4, horizonte=350, semente=0, trafego=0.22)
+    # Avaliacao em 480x288 (mesma proporcao 5:3 de 160x96) para nitidez das deteccoes YOLOv8n e faixas
+    env_eval = criar_ambiente_bc(mapa=4, horizonte=350, semente=0, trafego=0.22, resolucao=(480, 288))
     try:
-        reg_rand, _, _ = avaliar_politica(env_eval, "Aleatoria", seeds=seeds_eval, max_steps=350)
-        reg_bc, frames_bc, topdowns_bc = avaliar_politica(
+        reg_rand, _, _, _ = avaliar_politica(env_eval, "Aleatoria", seeds=seeds_eval, max_steps=350)
+        reg_bc, frames_bc, topdowns_bc, resumo_cam = avaliar_politica(
             env_eval,
             "Behavioral Cloning (CNN)",
             modelo_bc=modelo_carregado,
+            modelo_yolo=modelo_yolo,
             seeds=seeds_eval,
             max_steps=350,
             gravar_video=True,
             caminho_video=caminho_mp4,
             capturar_topdown=True,
         )
-        reg_exp, _, _ = avaliar_politica(env_eval, "Perito (PPO)", seeds=seeds_eval, max_steps=350)
+        reg_exp, _, _, _ = avaliar_politica(env_eval, "Perito (PPO)", seeds=seeds_eval, max_steps=350)
     finally:
         env_eval.close()
 
@@ -346,7 +390,7 @@ def main():
 
     caminho_feed = BASE_DIR / "tp3-3a_feed_bc.png"
     if frames_bc:
-        criar_painel_opencv(frames_bc, caminho_feed, largura=360, altura=216, colunas=2)
+        criar_painel_opencv(frames_bc, caminho_feed, largura=460, altura=276, colunas=2)
 
     caminho_topdown = BASE_DIR / "tp3-3a_layout_rotas_topdown.png"
     if topdowns_bc:
@@ -356,7 +400,11 @@ def main():
     print("=== TP3 - Exercicio 3A: Behavioral Cloning no MetaDrive ===")
     print(f"Ambiente MetaDrive     : Rotas procedurais aleatorias (map=4) | traffic_density=0.22 (~{media_veic:.1f} carros/ep)")
     print(f"Dataset coletado       : {len(x_demo)} pares originais ({len(x_tr_aug)} treino c/ flip) | Epocas={len(hist.history['loss'])}")
-    print(f"Melhor Val Loss (MSE)  : {min(hist.history['val_loss']):.5f}\n")
+    print(f"Melhor Val Loss (MSE)  : {min(hist.history['val_loss']):.5f}")
+    print(
+        f"Deteccoes da Camera    : {resumo_cam['total_objs_camera']} veiculos (YOLOv8n) em "
+        f"{resumo_cam['frames_inspecionados']} frames | Media faixas/frame: {resumo_cam['media_faixas_frame']}\n"
+    )
     print(f"{'Politica':<26} | {'Dist. Media (m)':>15} | {'Total Colisoes':>14} | {'Perm. Faixa (%)':>15}")
     print("-" * 80)
     for pol in ("Aleatoria", "Behavioral Cloning (CNN)", "Perito (PPO)"):

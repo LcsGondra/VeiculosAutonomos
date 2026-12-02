@@ -1,0 +1,4 @@
+episodio,seed,steps,distancia_m,colisoes,taxa_colisao_ep,lat_total_media_ms,lat_p95_ms,lat_faixas_ms,lat_yolo_ms,lat_fluxo_ms,lat_plan_ms,lat_ctrl_ms,lat_sim_ms,deteccao_faixa_pct,desvio_bev_medio_m,curvatura_mediana_m,lk_mae_vel_mps,gatilho_spline
+1,101,300,190.94,0,0.0,45.58,49.9,9.5,11.62,4.15,0.459,0.016,19.43,96.0,0.39,222.1,2.928,manobra spline programada
+2,102,300,235.84,0,0.0,37.12,40.43,7.2,10.22,3.99,0.378,0.016,14.92,84.3,0.366,374.6,1.939,manobra spline programada
+3,103,300,203.16,0,0.0,37.67,43.03,7.58,10.13,3.63,0.289,0.015,15.62,72.0,0.272,268.6,2.594,manobra spline programada

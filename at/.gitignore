@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+yolov8n.pt
+tensorboard_logs/
+logs_ex3a_ppo/
+logs_ex3a_dqn/
+logs_ex3b_bc_rl/

@@ -1,0 +1,5 @@
+abordagem,recompensa_media,recompensa_std,taxa_colisoes_pct,velocidade_media_mps,taxa_conclusao_pct,tempo_treino_s,complexidade
+PID (Classico),23.594,0.963,0.0,23.62,100.0,0.0,Baixa (ganhos analiticos + regras)
+BC (Imitacao),18.99,6.918,30.0,22.4,70.0,30.81,Media (dataset perito + MLP)
+RL (PPO - Ex 3A),20.572,5.634,20.0,22.15,80.0,266.79,Alta (interacao 100k + sintonia RL)
+BC -> RL (PPO +50k),19.573,7.379,25.0,22.75,75.0,163.26,Alta (pre-treino BC + PPO 50k)

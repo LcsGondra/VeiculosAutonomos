@@ -1,0 +1,186 @@
+{
+  "ex1a": {
+    "L2": {
+      "steps": 500,
+      "transicoes": 3,
+      "vel_media_mps": 18.759,
+      "ultrapassagens": 0,
+      "colisoes": 0,
+      "estados": [
+        "FREAR_EMERGÊNCIA",
+        "PARADO",
+        "SEGUIR_FAIXA"
+      ],
+      "contagem_estados": {
+        "SEGUIR_FAIXA": 472,
+        "PARADO": 17,
+        "FREAR_EMERGÊNCIA": 11
+      }
+    },
+    "L3": {
+      "steps": 500,
+      "transicoes": 7,
+      "vel_media_mps": 21.383,
+      "ultrapassagens": 2,
+      "colisoes": 0,
+      "estados": [
+        "FREAR_EMERGÊNCIA",
+        "PARADO",
+        "SEGUIR_FAIXA",
+        "ULTRAPASSAR"
+      ],
+      "contagem_estados": {
+        "SEGUIR_FAIXA": 399,
+        "ULTRAPASSAR": 59,
+        "FREAR_EMERGÊNCIA": 25,
+        "PARADO": 17
+      }
+    }
+  },
+  "ex2a": {
+    "n_scans": 50,
+    "n_raios": 360,
+    "sigma_m": 0.05,
+    "comprimento_gt_m": 7.107,
+    "icp_rmse_registro_m": 0.0965,
+    "icp_fitness_pct": 99.93,
+    "erro_medio_m": 0.1795,
+    "erro_rmse_m": 0.2059,
+    "erro_max_m": 0.3544,
+    "drift_final_m": 0.2163,
+    "drift_relativo_pct": 3.04,
+    "erro_heading_medio_deg": 1.71
+  },
+  "ex2b": {
+    "landmarks_mapeados": 8,
+    "landmarks_reais": 8,
+    "erro_medio_landmarks_m": 0.0924,
+    "erro_medio_icp_m": 0.1795,
+    "erro_medio_ekf_m": 0.0364,
+    "reducao_erro_medio_pct": 79.74,
+    "rmse_icp_m": 0.2059,
+    "rmse_ekf_m": 0.0408,
+    "reducao_rmse_pct": 80.18,
+    "erro_final_icp_m": 0.2163,
+    "erro_final_ekf_m": 0.0778,
+    "reducao_erro_final_pct": 64.03,
+    "dim_covariancia": 19,
+    "sigma_pose_final_m": 0.1636
+  },
+  "ex1b": {
+    "episodios": 3,
+    "distancia_media_m": 209.98,
+    "taxa_colisao_pct": 0.0,
+    "total_colisoes": 0,
+    "lat_total_ms": 40.12,
+    "lat_p95_ms": 47.8,
+    "fps_medio": 24.92,
+    "lat_faixas_ms": 8.09,
+    "lat_yolo_ms": 10.66,
+    "lat_fluxo_ms": 3.92,
+    "lat_planejamento_ms": 0.375,
+    "lat_controle_ms": 0.015,
+    "lat_simulador_ms": 16.66,
+    "gargalo": "YOLOv8n",
+    "gargalo_pct_agente": 46.2,
+    "desvio_bev_medio_m": 0.343,
+    "curvatura_mediana_m": 268.6,
+    "deteccao_faixa_pct": 84.1
+  },
+  "ex3a": {
+    "timesteps": 100000,
+    "n_episodios_eval": 20,
+    "melhor_algoritmo": "PPO",
+    "convergencia_mais_rapida": "DQN",
+    "PPO": {
+      "algoritmo": "PPO",
+      "timesteps": 100000,
+      "tempo_treino_s": 266.79,
+      "step_conv_90pct": 75000,
+      "pico_eval_recompensa": 24.752,
+      "recompensa_media": 20.572,
+      "recompensa_std": 5.634,
+      "velocidade_media_mps": 22.15,
+      "taxa_colisoes_pct": 20.0,
+      "taxa_conclusao_pct": 80.0,
+      "steps_medio": 26.8
+    },
+    "DQN": {
+      "algoritmo": "DQN",
+      "timesteps": 100000,
+      "tempo_treino_s": 230.06,
+      "step_conv_90pct": 15000,
+      "pico_eval_recompensa": 19.452,
+      "recompensa_media": 14.115,
+      "recompensa_std": 7.013,
+      "velocidade_media_mps": 24.68,
+      "taxa_colisoes_pct": 65.0,
+      "taxa_conclusao_pct": 35.0,
+      "steps_medio": 18.1
+    }
+  },
+  "ex3b": {
+    "n_amostras_bc": 2790,
+    "acuracia_val_bc_pct": 89.5,
+    "tempo_coleta_bc_s": 30.51,
+    "tempo_treino_bc_s": 0.3,
+    "tempo_finetuning_s": 132.45,
+    "ft_recompensa_passo0": 18.99,
+    "delta_recompensa_ft": 0.583,
+    "delta_colisoes_pp": -5.0,
+    "tabela": [
+      {
+        "abordagem": "PID (Classico)",
+        "recompensa_media": 23.594,
+        "recompensa_std": 0.963,
+        "taxa_colisoes_pct": 0.0,
+        "velocidade_media_mps": 23.62,
+        "taxa_conclusao_pct": 100.0,
+        "tempo_treino_s": 0.0,
+        "complexidade": "Baixa (ganhos analiticos + regras)"
+      },
+      {
+        "abordagem": "BC (Imitacao)",
+        "recompensa_media": 18.99,
+        "recompensa_std": 6.918,
+        "taxa_colisoes_pct": 30.0,
+        "velocidade_media_mps": 22.4,
+        "taxa_conclusao_pct": 70.0,
+        "tempo_treino_s": 30.81,
+        "complexidade": "Media (dataset perito + MLP)"
+      },
+      {
+        "abordagem": "RL (PPO - Ex 3A)",
+        "recompensa_media": 20.572,
+        "recompensa_std": 5.634,
+        "taxa_colisoes_pct": 20.0,
+        "velocidade_media_mps": 22.15,
+        "taxa_conclusao_pct": 80.0,
+        "tempo_treino_s": 266.79,
+        "complexidade": "Alta (interacao 100k + sintonia RL)"
+      },
+      {
+        "abordagem": "BC -> RL (PPO +50k)",
+        "recompensa_media": 19.573,
+        "recompensa_std": 7.379,
+        "taxa_colisoes_pct": 25.0,
+        "velocidade_media_mps": 22.75,
+        "taxa_conclusao_pct": 75.0,
+        "tempo_treino_s": 163.26,
+        "complexidade": "Alta (pre-treino BC + PPO 50k)"
+      }
+    ]
+  },
+  "ex4a": {
+    "episodios": 5,
+    "steps_por_episodio": 500,
+    "fps_medio": 29.73,
+    "taxa_colisao_pct": 80.0,
+    "total_colisoes": 6,
+    "distancia_media_m": 299.36,
+    "pct_dentro_faixa_media": 91.2,
+    "total_deteccoes_yolo": 3931,
+    "desvio_bev_medio_m": 0.331,
+    "video_mb": 7.31
+  }
+}

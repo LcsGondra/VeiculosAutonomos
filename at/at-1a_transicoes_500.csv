@@ -1,0 +1,11 @@
+modo,step,tempo_s,anterior,atual,motivo
+L2,140,28.0,SEGUIR_FAIXA,FREAR_EMERGÊNCIA,"dist=18.5m, v_rel=11.1m/s, TTC=1.67s"
+L2,151,30.2,FREAR_EMERGÊNCIA,PARADO,velocidade < 0.55 m/s apos frenagem de emergencia
+L2,168,33.6,PARADO,SEGUIR_FAIXA,corredor frontal liberado apos parada segura
+L3,15,3.0,SEGUIR_FAIXA,ULTRAPASSAR,v_lider=11.0m/s < 18.0m/s; faixa 0 livre (f=286m)
+L3,44,8.8,ULTRAPASSAR,SEGUIR_FAIXA,ultrapassagem concluida na faixa 0
+L3,208,41.6,SEGUIR_FAIXA,ULTRAPASSAR,v_lider=10.0m/s < 18.0m/s; faixa 1 livre (f=infm)
+L3,238,47.6,ULTRAPASSAR,SEGUIR_FAIXA,ultrapassagem concluida na faixa 1
+L3,330,66.0,SEGUIR_FAIXA,FREAR_EMERGÊNCIA,"dist=74.6m, v_rel=25.0m/s, TTC=2.98s"
+L3,355,71.0,FREAR_EMERGÊNCIA,PARADO,velocidade < 0.55 m/s apos frenagem de emergencia
+L3,372,74.4,PARADO,SEGUIR_FAIXA,corredor frontal liberado apos parada segura

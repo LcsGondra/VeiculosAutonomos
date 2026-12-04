@@ -55,6 +55,7 @@ ARQUIVOS_OBRIGATORIOS = [
     "at-3b_comparacao_bc_pid_rl.csv",
     "at-3b_bc_rl_best.zip",
     "at-4a_metricas_5eps.csv",
+    "at-4a_steps_metricas.csv",
     "at-4a_agente_episodio.mp4",
     "at-4a_painel_deteccoes.png",
     "at-4a_topdown.png",
@@ -107,7 +108,7 @@ def main():
         print(f"arquitetura_sae_l4.md : {palavras} palavras (minimo exigido = 1000)")
         if palavras < 1000:
             erros.append(f"arquitetura_sae_l4.md tem apenas {palavras} palavras (< 1000)")
-        for termo in ("Sensores", "Arquitetura de Software", "DR2", "Hardware Embarcado", "Falha", "Roadmap"):
+        for termo in ("Sensores", "Arquitetura de Software", "DR2", "Hardware Embarcado", "Falha", "Roadmap", "UL 4600", "21434"):
             if termo.lower() not in txt_sae.lower():
                 erros.append(f"Secao/termo obrigatorio ausente em arquitetura_sae_l4.md: {termo}")
 
@@ -147,7 +148,8 @@ def main():
             ("Ex 3B recompensa BC", float(df_3b.loc[df_3b["abordagem"].str.contains(r"BC \(Imit"), "recompensa_media"].iloc[0]), 3),
             ("Ex 3B recompensa PID", float(df_3b.loc[df_3b["abordagem"].str.contains("PID"), "recompensa_media"].iloc[0]), 3),
             ("Ex 3B recompensa BC->RL", float(df_3b.loc[df_3b["abordagem"].str.contains("BC -> RL"), "recompensa_media"].iloc[0]), 3),
-            ("Ex 4A FPS medio", float(df_4a["fps_medio"].mean()), 2),
+            ("Ex 4A FPS pipeline", float(df_4a["fps_pipeline"].mean()), 2),
+            ("Ex 4A FPS loop fechado", float(df_4a["fps_medio"].mean()), 2),
             ("Ex 4A distancia media", float(df_4a["distancia_m"].mean()), 2),
             ("Ex 4A pct dentro faixa", float(df_4a["pct_dentro_faixa"].mean()), 2),
         ]

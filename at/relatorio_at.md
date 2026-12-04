@@ -74,10 +74,10 @@ Arquivos salvos: at-1a_gantt_estados.png, at-1a_feed_fsm.png, at-1a_steps_500.cs
 ### 2.2 Item B: Arquitetura Modular Percepção–Planejamento–Execução no MetaDrive (`ex1b.py`)
 
 - **Decisões técnicas:** Integração em malha fechada por **3 episódios de 300 steps** em rotas procedurais aleatórias com tráfego (`map=4`, `traffic_density=0.14`, seeds `101..103`), unindo:
-  1. **Percepção de faixas (TP1 Q3):** homografia *Bird's Eye View* (BEV), segmentação `HLS + Sobel X`, `Canny + HoughLinesP` e ajuste polinomial calculando **desvio lateral em metros** (`0,343 m` médio) e **raio de curvatura em metros** (`268,6 m` mediano) a cada frame.
-  2. **Detecção de obstáculos (TP2 Q4):** `YOLOv8n` (`imgsz=480`) com estimativa pinhole de distância no corredor frontal.
-  3. **Fluxo óptico (TP2 Q3b):** keypoints **Shi-Tomasi** rastreados por **Lucas-Kanade piramidal**, desenhando **vetores de deslocamento** na imagem, estimando velocidade ego por calibração linear e fornecendo base para estimativa de velocidade relativa/TTC de obstáculos via divergência radial em relação ao foco de expansão ($u = \frac{f_x}{Z}V_x - \frac{x-c_x}{Z}V_z$).
-  4. **Planejamento e Execução (TP3 Q4):** `CubicSpline` `C¹` para mudança suave de faixa e controlador `PID` lateral/longitudinal (`simple-pid`).
+  1. **Percepção de faixas (TP1 Q3):** homografia *Bird's Eye View* (BEV), segmentação `HLS + Sobel X`, `Canny + HoughLinesP` e ajuste polinomial calculando **desvio lateral em metros** (`0,285 m` médio, `90,3%` de detecção válida) e **raio de curvatura em metros** (`309,9 m` mediano) a cada frame.
+  2. **Detecção de obstáculos (TP2 Q4):** `YOLOv8n` (`imgsz=480`) avaliando risco visual por corredor frontal, base e área relativa da caixa 2D (sem converter caixa 2D monocular em distância métrica).
+  3. **Fluxo óptico (TP2 Q3b):** keypoints **Shi-Tomasi** rastreados por **Lucas-Kanade piramidal**, desenhando **vetores de deslocamento** na imagem, estimando velocidade ego por calibração linear (`MAE 1,20–1,46 m/s`) e fornecendo base para estimativa de velocidade relativa/TTC de obstáculos via divergência radial em relação ao foco de expansão ($u = \frac{f_x}{Z}V_x - \frac{x-c_x}{Z}V_z$).
+  4. **Planejamento e Execução (TP3 Q4):** `CubicSpline` `C¹` para mudança suave de faixa (acionada por detecção YOLO frontal nos Episódios 1 e 3) e controlador `PID` lateral/longitudinal (`simple-pid`).
 - **Saída real de terminal:**
 
 ```text
@@ -86,16 +86,16 @@ PS C:\Users\Lucas\Documents\codes\BlocoRobotica\VeiculosAutonomos\at> python ex1
 
 Ep | Seed | Steps | Dist (m) | Colisoes | Lat Total (ms) | YOLO (ms) | Faixas (ms) | LK (ms) | Desvio BEV (m)
 --------------------------------------------------------------------------------------------------------------
- 1 |  101 |   300 |   190.94 |        0 |          45.58 |     11.62 |        9.50 |    4.15 |          0.390
- 2 |  102 |   300 |   235.84 |        0 |          37.12 |     10.22 |        7.20 |    3.99 |          0.366
- 3 |  103 |   300 |   203.16 |        0 |          37.67 |     10.13 |        7.58 |    3.63 |          0.272
+ 1 |  101 |   300 |   172.13 |        0 |          42.09 |     10.05 |        8.74 |    3.80 |          0.259
+ 2 |  102 |   300 |   221.15 |        0 |          36.63 |      9.85 |        7.16 |    3.91 |          0.288
+ 3 |  103 |   300 |   208.74 |        0 |          37.69 |     10.12 |        8.00 |    3.56 |          0.309
 
-Resumo 3 episodios : Distancia media=209.98 m | Taxa colisao=0.0% | Latencia media=40.12 ms (24.92 FPS)
-Gargalo do agente  : YOLOv8n (10.66 ms = 46.2% do agente)
+Resumo 3 episodios : Distancia media=200.67 m | Taxa colisao=0.0% | Latencia media=38.81 ms (25.77 FPS)
+Gargalo do agente  : YOLOv8n (10.00 ms = 45.3% do agente)
 Arquivos salvos: at-1b_episodios.csv, at-1b_steps_latencia.csv, at-1b_latencia_modulos.png, at-1b_percepcao_integrada.png, at-1b_diagrama_blocos.png
 ```
 
-- **Análise do gargalo de latência:** Excluindo o passo físico do simulador (`16,66 ms`), o processamento total do agente consumiu `23,07 ms/step` (pipeline completo `40,12 ms`, `p95 = 47,80 ms`, `24,92 FPS`). O módulo gargalo é claramente o **`YOLOv8n` (`10,66 ms` = `46,2%` do agente)**, seguido pelas faixas BEV (`8,09 ms`), fluxo óptico LK (`3,92 ms`), spline cúbica (`0,38 ms`) e controle PID (`0,02 ms`). O diagrama de blocos interativo e as tabelas completas também estão disponíveis em `at_notebook_diagrama.ipynb`.
+- **Análise do gargalo de latência:** Excluindo o passo físico do simulador (`16,30 ms`), o processamento total do agente consumiu `22,10 ms/step` (pipeline completo `38,81 ms`, `p95 = 43,55 ms`, `25,77 FPS`). O módulo gargalo é claramente o **`YOLOv8n` (`10,00 ms` = `45,3%` do agente)**, seguido pelas faixas BEV (`7,97 ms`), fluxo óptico LK (`3,75 ms`), spline cúbica (`0,36 ms`) e controle PID (`0,02 ms`). O diagrama de blocos interativo e as tabelas completas também estão disponíveis em `at_notebook_diagrama.ipynb`.
 
 ![Diagrama de Blocos Ex 1B](at-1b_diagrama_blocos.png)
 ![Latencia por Modulo Ex 1B](at-1b_latencia_modulos.png)
@@ -200,33 +200,60 @@ Arquivos salvos: at-3b_finetuning_bc_rl.png, at-3b_comparacao_bc_pid_rl.csv, at-
 
 ![Comparacao PID vs BC vs RL e Fine-Tuning BC->RL](at-3b_finetuning_bc_rl.png)
 
+### 4.3 Continuidade Experimental DR4 (Evidências Consolidadas do TP3 — BC/DAgger, 3 Sintonias PID e Spline Cúbica)
+
+Para rastreabilidade completa das competências cumulativas da disciplina (`tp3/ex3b.py`, `tp3/ex4a.py` e `tp3/ex4b.py`), consolidam-se abaixo os resultados experimentais reais que fundamentaram os módulos reutilizados neste AT:
+
+**A) Distribution Shift e Mitigação por DAgger Simplificado no MetaDrive (`tp3/ex3b.py`):**
+
+| Cenário / Política (MetaDrive `SSSSSS` → `CSCC`) | Distância Média (m) | Total Colisões | Permanência na Faixa (%) | MAE Steering |
+| :--- | :---: | :---: | :---: | :---: |
+| **BC (Treino Reta → Avaliação Reta)** | `100,08` | `0` | `100,00%` | `0,0848` |
+| **BC Antes DAgger (Curvas Aleatórias)** | `57,11` (`-42,9%`) | `1` | `100,00%` | `0,0937` |
+| **BC Após DAgger (+600 estados críticos, 5 épocas)** | **`69,05` (`+20,9%`)** | **`0`** | **`100,00%`** | `0,1139` |
+
+**B) Sintonia de 3 Conjuntos de Ganhos PID (`tp3/ex4a.py`) e Mudança de Faixa por Spline Cúbica (`tp3/ex4b.py`):**
+
+| Sintonia PID Lateral `(Kp, Ki, Kd)` em `highway-v0` | MAE Lateral (m) | Desvio Máximo (m) | Desvio Padrão (m) | Escore Combinado |
+| :--- | :---: | :---: | :---: | :---: |
+| **1. Conservador (`0.04, 0.000, 0.02`)** | `0,0153` | `0,7110` | `0,0870` | `0,0639` |
+| **2. Equilibrado (`0.14, 0.002, 0.06`) — Selecionado** | **`0,0112`** | **`0,6500`** | **`0,0575`** | **`0,0523`** |
+| **3. Subamortecido (`0.24, 0.004, 0.02`)** | `0,0172` | `0,6500` | `0,0705` | `0,0602` |
+
+- **Planejamento de mudança de faixa via `scipy.interpolate.CubicSpline` (`tp3/ex4b.py`, `70 m`, continuidade `C¹` em tráfego):** concluída em `3,40 s`, desvio máximo de **`0,3080 m`**, desvio médio de `0,1909 m`, erro médio de heading de `0,716°` e **`0` infrações** (`colisao=False`).
+
 ---
 
 ## 5. Exercício 4 — Agente Integrado no MetaDrive e Projeto de Arquitetura SAE L4
 
 ### 5.1 Item A: Agente Final Integrado no MetaDrive — 5 Episódios × 500 Steps + Vídeo (`ex4a.py`)
 
-- **Decisões técnicas:** Loop fechado completo no MetaDrive em 5 rotas procedurais aleatórias distintas (`map=4`, `traffic_density=0.14`, seeds `201..205`) integrando **YOLOv8n** (`3.931` detecções acumuladas), **detector de faixas BEV** (`0,331 m` de desvio médio), **FSM (`SEGUIR_FAIXA`, `ULTRAPASSAR`, `FREAR`)**, **spline cúbica** e **PID**, com gravação integral do Episódio 1 (`500` steps completos, `0` colisões, câmera anotada + visão *top-down* lado a lado) em `at-4a_agente_episodio.mp4` (`7,31 MB`).
+- **Decisões técnicas:** Loop fechado completo no MetaDrive em 5 rotas procedurais aleatórias distintas (`map=4`, `traffic_density=0.10`, seeds `201..205`) integrando:
+  1. **YOLOv8n** (`1.753` detecções acumuladas usando **proxy visual 2D** `cx, bottom, area` — sem converter caixa 2D monocular em metros);
+  2. **Detector de faixas BEV (TP1)** (`0,454 m` de desvio médio);
+  3. **FSM de 3 estados (`SEGUIR_FAIXA`, `ULTRAPASSAR`, `FREAR`)** com prioridade absoluta a pedestres, conflitos transversais em interseções/rotatórias, frenagem por **perda persistente de faixa** (`≥ 8` frames), histerese de retomada e frenagem anti-ré (`throttle = 0` quando parado);
+  4. **Spline Cúbica `C¹` + PID (`simple-pid`)**, medindo separadamente **FPS do pipeline** (percepção + FSM + PID) e **FPS do loop fechado** (incluindo `env.step`), salvando `at-4a_metricas_5eps.csv`, `at-4a_steps_metricas.csv` (2.500 steps) e o vídeo integral do Episódio 1 (`500` steps completos, `0` colisões, câmera anotada + *top-down*) em `at-4a_agente_episodio.mp4` (`6,54 MB`), além de suporte opcional à gravação de tela desktop via `mss` (`--render --record-screen`).
+- **Definição das métricas:** (i) *Taxa de colisão por episódio* = percentual de episódios com ao menos 1 evento de colisão (com *debounce* de 15 steps para não contar flags persistentes de um mesmo contato como múltiplos impactos); (ii) *Tempo dentro da faixa (%)* = fração de steps com o veículo na pista e `|lat_geo_m| ≤ 2,1 m`.
 - **Saída real de terminal:**
 
 ```text
 PS C:\Users\Lucas\Documents\codes\BlocoRobotica\VeiculosAutonomos\at> python ex4a.py --auto
 === AT - Exercicio 4A: Agente Final Integrado no MetaDrive (5 eps x 500 steps) ===
 
-Ep | Seed | Steps | FPS Medio | Colisoes | Dist (m) | Na Faixa (%) | YOLO Det. | Seguir/Ultra/Frear (%)
+Ep | Seed | Steps | FPS Pipe | FPS Loop | Col. | Dist (m) | Na Faixa (%) | YOLO Det. | Seg/Ult/Fre (%)
 --------------------------------------------------------------------------------------------------------
- 1 |  201 |   500 |     29.19 |        0 |   288.17 |        94.80 |      1337 |  76.6/ 4.2/19.2
- 2 |  202 |   500 |     26.53 |        1 |   271.42 |        98.20 |       732 |  72.4/ 7.8/19.8
- 3 |  203 |   500 |     33.45 |        1 |   355.44 |       100.00 |       323 |  81.0/ 0.0/19.0
- 4 |  204 |   500 |     27.87 |        1 |   286.35 |        90.20 |       894 |  65.6/ 2.0/32.4
- 5 |  205 |   500 |     31.62 |        3 |   295.42 |        72.80 |       645 |  66.8/ 9.2/24.0
+ 1 |  201 |   500 |    58.54 |    33.78 |    0 |   349.33 |        92.80 |       362 |  91.2/ 7.6/ 1.2
+ 2 |  202 |   500 |    61.38 |    42.48 |    2 |   203.93 |        50.40 |        90 |  72.6/ 8.6/18.8
+ 3 |  203 |   500 |    59.44 |    35.84 |    0 |   265.95 |        99.00 |       320 |  81.2/ 5.2/13.6
+ 4 |  204 |   500 |    57.43 |    29.64 |    6 |   305.28 |        72.80 |       723 |  68.6/22.4/ 9.0
+ 5 |  205 |   500 |    56.68 |    37.03 |    3 |   339.01 |        73.40 |       258 |  90.8/ 8.0/ 1.2
 
-Resumo 5 episodios : FPS medio=29.73 | Taxa colisao=80.0% (total=6) | Dist. media=299.36 m | Na faixa=91.20%
-Video gravado      : at-4a_agente_episodio.mp4 (7.31 MB, 1 episodio completo = 500 steps)
-Arquivos salvos: at-4a_metricas_5eps.csv, at-4a_agente_episodio.mp4, at-4a_painel_deteccoes.png, at-4a_topdown.png, at-4a_metricas_5eps.png
+Resumo 5 episodios : FPS pipeline=58.69 | FPS loop=35.75 | Taxa colisao=60.0% (total=11) | Dist. media=292.70 m | Na faixa=77.68%
+Video gravado      : at-4a_agente_episodio.mp4 (6.54 MB, 1 episodio completo = 500 steps)
+Arquivos salvos: at-4a_metricas_5eps.csv, at-4a_steps_metricas.csv, at-4a_agente_episodio.mp4, at-4a_painel_deteccoes.png, at-4a_topdown.png, at-4a_metricas_5eps.png
 ```
 
-- **Análise crítica dos resultados:** O agente manteve taxa operacional próxima a tempo real (**`29,73 FPS`** médios), percorreu em média **`299,36 m`** por episódio e permaneceu **`91,20%`** do tempo dentro da faixa (atingindo `100,0%` no Episódio 3 e `0` colisões no Episódio 1 gravado em vídeo). As colisões residuais nos Episódios 2–5 (`6` totais em `2.500` steps) concentraram-se em rotatórias e interseções complexas (`seeds 202, 203, 205`) com veículos cruzando lateralmente fora do campo de visão da câmera frontal única — demonstrando na prática a necessidade de **sensores 360° (LiDAR + radares de canto)** especificados na arquitetura SAE L4 do Item B.
+- **Análise crítica dos resultados:** O pipeline do agente operou a **`58,69 FPS`** médios (`~17 ms/step` para BEV + YOLOv8n + FSM + PID) e o loop fechado completo manteve **`35,75 FPS`** (ambos acima de `30 FPS`). O agente percorreu em média **`292,70 m`** por episódio, obteve **`0` colisões** nos Episódios 1 (`349,33 m`, `92,80%` na faixa — gravado integralmente em vídeo) e 3 (`265,95 m`, `99,00%` na faixa), e registrou taxa global de `60,0%` de episódios com colisão em cruzamentos/rotatórias com tráfego lateral — evidenciando empiricamente a necessidade de **percepção 360° (LiDAR + radares de canto + fusão)** proposta no Item B.
 
 ![Painel Deteccoes Camera Ex 4A](at-4a_painel_deteccoes.png)
 ![Layout Top-Down Rotas Aleatorias Ex 4A](at-4a_topdown.png)
@@ -234,13 +261,13 @@ Arquivos salvos: at-4a_metricas_5eps.csv, at-4a_agente_episodio.mp4, at-4a_paine
 
 ### 5.2 Item B: Documento Técnico de Arquitetura SAE L4 (`arquitetura_sae_l4.md`)
 
-- **Escopo entregue:** Arquivo dedicado **`arquitetura_sae_l4.md`** (~`4.200` palavras — mais de 4× o mínimo de `1.000` palavras), estruturado exatamente nas **6 seções obrigatórias**:
-  1. **Especificação de Sensores e BOM:** 6 câmeras HDR GMSL2, 1 LiDAR 360° (32 canais) + 2 LiDARs *solid-state* de ponto cego, 5 radares 77 GHz (frontal + 4 cantos), 2 IMUs 200 Hz e GNSS RTK *dual-antenna* (custo total estimado: **\$16.000**).
-  2. **Diagrama de Blocos de Software:** pilha ROS 2 / DDS com módulos de Percepção, Localização, Planejamento Global, Planejamento Local e Controle/Segurança desacoplados.
-  3. **Tabela de Técnicas (10 implementações reais de DR2 + DR4):** referencia dados empíricos reais de DR2 (calibração `0,0539 px`, MobileNetV2 OpenCV DNN `9,93 ms` vs Keras `48,50 ms`, YOLOv4-tiny + IoUTracker, FCN-ResNet50) e DR4 (CAN/UDP, BEV+HLS+Sobel+Hough, Shi-Tomasi+LK `6,68×` vs Harris, YOLOv8n, ICP/EKF-SLAM `-79,74%` erro, PID/CubicSpline/FSM/DAgger/PPO/BC→RL e Ex 4A).
-  4. **Hardware Embarcado:** NVIDIA Jetson AGX Orin 64GB (`40 W`) + MCU ASIL-D Infineon AURIX TC397 (`5 W`), consumo total `~118 W` e orçamento de latência ponta-a-ponta `p99 ≤ 80 ms`.
-  5. **3 Cenários Críticos de Falha e MRM:** falha de LiDAR/cegueira óptica, perda simultânea de GNSS/SLAM em trecho coberto e travamento da GPU principal com desconexão fail-operational pelo MCU em `< 50 ms`.
-  6. **Roadmap em 4 Fases (12 meses):** SIL/HIL (`10.000 km`), integração veicular/pista fechada (`100%` AEB/MRM), piloto supervisionado (`1.000 km`, `< 1 disengagement / 100 km`) e operação SAE L4 (`≥ 99,5%` disponibilidade).
+- **Escopo entregue:** Arquivo dedicado **`arquitetura_sae_l4.md`** (~`4.700` palavras — quase 5× o mínimo de `1.000` palavras), estruturado exatamente nas **6 seções obrigatórias** e alinhado às referências do curso (Case **CASSI — NCDOT/UNC Charlotte**, normas **ISO 26262 / ISO 21448 SOTIF / ISO/SAE 21434 / UL 4600** e análise **FMEA/FTA**):
+  1. **Especificação de Sensores e BOM:** 6 câmeras HDR GMSL2, 1 LiDAR 360° (32 canais) + 2 LiDARs *solid-state* de ponto cego, 5 radares 77 GHz, 2 IMUs 200 Hz e GNSS RTK *dual-antenna* com monitoramento de integridade (custo base US\$ 16.000, contrastado com variante estendida 8× AR0231 + ARS548 de US\$ 28.500–32.300, explicitando exclusão de veículo/compute/instalação/homologação).
+  2. **Diagrama de Blocos de Software:** pilha ROS 2 / DDS com módulos de Percepção (`YOLOv8n` + BEV + Kalman/LK; MOG2/KNN restrito à infraestrutura fixa), Localização (Graph-SLAM + IMU + RTK com integridade), Planejamento Global (`A*` sob geofence), Planejamento Local (FSM + BC→RL + Spline `C¹`) e Controle/Segurança.
+  3. **Tabela de Técnicas (10 implementações reais de DR2 + DR4):** referencia dados empíricos reais de DR2 e DR4 e compara PID com **Pure Pursuit**, **Stanley** e **MPC**.
+  4. **Hardware Embarcado:** NVIDIA Jetson AGX Orin 64GB (`40 W`, protótipo não-certificado isolado do caminho de segurança) + Safety MCU Infineon AURIX TC397 ASIL-D (`5 W`), NVMe industrial em buffer circular com política de privacidade, consumo total `~118 W` e orçamento ponta-a-ponta `p99 ≤ 80–100 ms`.
+  5. **3 Cenários Críticos de Falha e MRM:** falha de LiDAR/cegueira óptica, perda simultânea de GNSS/SLAM em trecho coberto e travamento da GPU principal com desconexão fail-operational pelo MCU em `< 50 ms` (validados via FMEA/FTA em HIL; fallback local independente de teleassistência).
+  6. **Roadmap em 4 Fases (12 meses — metas propostas):** SIL/HIL (`100` cenários / `10.000 km`), integração veicular/pista fechada (`100%` AEB/MRM + `30 min` contínuos), piloto supervisionado (`1.000 km`, `< 1 disengagement / 100 km`) e operação SAE L4 (`10.000 km`, disponibilidade de localização `≥ 99,9%`).
 
 ---
 

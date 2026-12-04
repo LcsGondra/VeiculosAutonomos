@@ -261,6 +261,7 @@ def executar_pipeline_integrado(episodios=3, steps_ep=300, seed_base=101):
 
                 # Verifica distancia real de veiculo a frente na mesma faixa para seguranca longitudinal e mudanca de faixa
                 dist_frontal_sim = float("inf")
+                conflito_lat = False
                 for outro in env.engine.traffic_manager.vehicles:
                     if outro is env.agent:
                         continue
@@ -269,19 +270,26 @@ def executar_pipeline_integrado(episodios=3, steps_ep=300, seed_base=101):
                     lat_ego = np.array([-dir_ego[1], dir_ego[0]])
                     proj_f = float(np.dot(rel_pos, dir_ego))
                     proj_l = abs(float(np.dot(rel_pos, lat_ego)))
-                    if 0.0 < proj_f < dist_frontal_sim and proj_l < 2.2:
+                    if 0.0 < proj_f < dist_frontal_sim and proj_l < 2.6:
                         dist_frontal_sim = proj_f
+                    if -2.0 < proj_f < 16.0 and 2.2 <= proj_l <= 5.5 and np.linalg.norm(rel_pos) < 12.0:
+                        conflito_lat = True
 
-                dist_obst_m = min(res_yolo["distancia_est_m"], dist_frontal_sim)
-                risco_ativo = res_yolo["risco_frontal"] or (dist_frontal_sim < 24.0)
+                risco_ativo = res_yolo["risco_frontal"] or res_yolo["pedestre_proximo"] or (dist_frontal_sim < 26.0)
+                risco_critico = (
+                    res_yolo["pedestre_proximo"]
+                    or res_yolo["risco_severo_visual"]
+                    or conflito_lat
+                    or (dist_frontal_sim < 17.5)
+                )
 
                 if not mudanca_iniciada:
-                    if risco_ativo and step >= 35 and dist_obst_m > 14.0:
-                        planejador.iniciar(offset_medido_m, deslocamento_m=1.4, comprimento_m=42.0)
+                    if risco_ativo and (not risco_critico) and step >= 35 and dist_frontal_sim > 18.0 and abs(erro_heading) < 0.08:
+                        planejador.iniciar(offset_medido_m, deslocamento_m=0.85, comprimento_m=40.0)
                         mudanca_iniciada = True
                         gatilho_mudanca = "YOLO/obstaculo frontal"
-                    elif step == 120:
-                        planejador.iniciar(offset_medido_m, deslocamento_m=1.4, comprimento_m=42.0)
+                    elif step == 120 and (not risco_critico) and abs(erro_heading) < 0.08:
+                        planejador.iniciar(offset_medido_m, deslocamento_m=0.85, comprimento_m=40.0)
                         mudanca_iniciada = True
                         gatilho_mudanca = "manobra spline programada"
 
@@ -294,20 +302,20 @@ def executar_pipeline_integrado(episodios=3, steps_ep=300, seed_base=101):
 
                 # 3) Execucao via controlador PID (lateral + longitudinal com frenagem preventiva)
                 t_ctrl = time.perf_counter()
-                vel_alvo = 10.0
-                if dist_obst_m < 14.0:
+                vel_alvo = 8.5
+                if risco_critico:
                     vel_alvo = 0.0
                 elif risco_ativo:
-                    vel_alvo = 4.0
-                elif res_faixas["raio_curvatura_m"] < 140.0 or abs(erro_heading) > 0.14:
-                    vel_alvo = 7.5
+                    vel_alvo = 3.5
+                elif res_faixas["raio_curvatura_m"] < 140.0 or abs(erro_heading) > 0.12:
+                    vel_alvo = 6.2
                 vel_para_pid = (
                     res_lk["vel_est_mps"]
                     if (res_lk["vel_est_mps"] is not None and (res_lk["calibracao_r2"] or 0.0) >= 0.45)
                     else vel_real
                 )
                 steer, throttle = controlador.calcular(erro_controle_m, erro_heading, vel_para_pid, vel_alvo, dt)
-                if dist_obst_m < 12.0:
+                if risco_critico:
                     throttle = -1.0
                 lat_ctrl_ms = (time.perf_counter() - t_ctrl) * 1000.0
 

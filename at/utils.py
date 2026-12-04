@@ -432,7 +432,7 @@ class EstimadorFluxoOpticoLK:
         }
 
 
-# Detector de trafego baseado em YOLOv8n com analise de corredor frontal de risco
+# Detector de trafego baseado em YOLOv8n com proxy visual de risco (caixa 2D nao mede distancia metrica)
 class DetectorTrafegoYOLO:
     def __init__(self, imgsz=320, conf=0.22):
         self.modelo = carregar_modelo_yolo()
@@ -442,7 +442,7 @@ class DetectorTrafegoYOLO:
     def warmup(self, frame_bgr):
         self.detectar(frame_bgr)
 
-    # Executa YOLOv8n no frame BGR e avalia risco frontal por posicao/area da caixa delimitadora
+    # Executa YOLOv8n no frame BGR e avalia risco visual por corredor, base e area relativa da caixa 2D
     def detectar(self, frame_bgr, frame_vis=None):
         t0 = time.perf_counter()
         h, w = frame_bgr.shape[:2]
@@ -450,8 +450,15 @@ class DetectorTrafegoYOLO:
         res = self.modelo.predict(source=frame_bgr, imgsz=self.imgsz, conf=self.conf, verbose=False)[0]
 
         deteccoes = []
+        pedestre_proximo = False
         risco_frontal = False
-        distancia_est_m = float("inf")
+        risco_severo_visual = False
+        esq_bloqueada = False
+        dir_bloqueada = False
+        area_frontal_max = 0.0
+        n_pedestres = 0
+        n_veiculos = 0
+
         if res.boxes is not None and len(res.boxes) > 0:
             boxes = res.boxes.xyxy.cpu().numpy()
             cls_ids = res.boxes.cls.cpu().numpy().astype(int)
@@ -461,25 +468,37 @@ class DetectorTrafegoYOLO:
                 if nome not in CLASSES_YOLO_TRAFEGO:
                     continue
                 x1i, y1i, x2i, y2i = int(x1), int(y1), int(x2), int(y2)
-                cx = 0.5 * (x1 + x2)
-                cy = 0.5 * (y1 + y2)
-                altura_box = max(1.0, float(y2 - y1))
-                area_rel = max(0.0, float((x2 - x1) * (y2 - y1))) / float(w * h)
+                cx_norm = float(0.5 * (x1 + x2) / max(w, 1))
+                bottom_norm = float(y2 / max(h, 1))
+                area_rel = float(max(0.0, (x2 - x1) * (y2 - y1)) / max(float(w * h), 1.0))
 
-                # Estimativa pinhole aproximada da distancia longitudinal a partir da altura aparente
-                alt_real_m = 1.65 if nome == "person" else 1.55
-                focal_px = 0.85 * h
-                dist_m = float(np.clip((focal_px * alt_real_m) / altura_box, 1.5, 120.0))
+                eh_pedestre = nome == "person"
+                eh_veiculo = nome in ("car", "truck", "bus", "motorcycle", "bicycle")
+                if eh_pedestre:
+                    n_pedestres += 1
+                    if 0.18 <= cx_norm <= 0.82 and bottom_norm >= 0.48 and area_rel >= 0.003:
+                        pedestre_proximo = True
+                elif eh_veiculo:
+                    n_veiculos += 1
 
-                no_corredor = (0.30 * w <= cx <= 0.70 * w) and (cy >= 0.44 * h) and (area_rel >= 0.007)
-                if no_corredor and dist_m < distancia_est_m:
-                    distancia_est_m = dist_m
-                if no_corredor and dist_m < 24.0:
+                # Proxy visual de corredor frontal e obstrucao lateral (sem converter caixa 2D em metros)
+                no_corredor = eh_veiculo and (0.32 <= cx_norm <= 0.68) and (bottom_norm >= 0.50) and (area_rel >= 0.007)
+                if no_corredor:
                     risco_frontal = True
+                    area_frontal_max = max(area_frontal_max, area_rel)
+                    if bottom_norm >= 0.64 or area_rel >= 0.025:
+                        risco_severo_visual = True
 
-                cor = (0, 50, 255) if (no_corredor and dist_m < 24.0) else CLASSES_YOLO_TRAFEGO[nome]
+                if (eh_veiculo or eh_pedestre) and bottom_norm >= 0.48 and area_rel >= 0.004:
+                    if cx_norm < 0.43:
+                        esq_bloqueada = True
+                    if cx_norm > 0.57:
+                        dir_bloqueada = True
+
+                em_alerta = no_corredor or (eh_pedestre and pedestre_proximo)
+                cor = (0, 50, 255) if em_alerta else CLASSES_YOLO_TRAFEGO[nome]
                 cv2.rectangle(vis, (x1i, y1i), (x2i, y2i), cor, 2)
-                rotulo = f"{nome} {float(prob):.2f} ({dist_m:.0f}m)"
+                rotulo = f"{nome} {float(prob):.2f}" + (" [!]" if em_alerta else "")
                 (tw, th), _ = cv2.getTextSize(rotulo, cv2.FONT_HERSHEY_SIMPLEX, 0.42, 1)
                 cv2.rectangle(vis, (x1i, max(0, y1i - th - 6)), (x1i + tw + 6, max(th + 6, y1i)), cor, -1)
                 cv2.putText(
@@ -497,7 +516,9 @@ class DetectorTrafegoYOLO:
                         "classe": nome,
                         "confianca": float(prob),
                         "bbox": [float(x1), float(y1), float(x2), float(y2)],
-                        "dist_est_m": float(dist_m),
+                        "cx_norm": round(cx_norm, 4),
+                        "bottom_norm": round(bottom_norm, 4),
+                        "area_rel": round(area_rel, 5),
                         "no_corredor": bool(no_corredor),
                     }
                 )
@@ -506,8 +527,14 @@ class DetectorTrafegoYOLO:
         return {
             "deteccoes": deteccoes,
             "contagem": len(deteccoes),
+            "n_pedestres": int(n_pedestres),
+            "n_veiculos": int(n_veiculos),
+            "pedestre_proximo": bool(pedestre_proximo),
             "risco_frontal": bool(risco_frontal),
-            "distancia_est_m": float(distancia_est_m),
+            "risco_severo_visual": bool(risco_severo_visual),
+            "esq_livre_visual": not esq_bloqueada,
+            "dir_livre_visual": not dir_bloqueada,
+            "area_frontal_max": float(area_frontal_max),
             "overlay_bgr": vis,
             "latencia_ms": float(latencia_ms),
         }

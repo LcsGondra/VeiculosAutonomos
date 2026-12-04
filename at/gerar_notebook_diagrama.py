@@ -123,7 +123,7 @@ def gerar_notebook():
                 "print('\\n--- Exercicio 3B: PID vs BC vs RL vs BC->RL (20 episodios) ---')\n"
                 "print(pd.read_csv('at-3b_comparacao_bc_pid_rl.csv').to_string(index=False))\n\n"
                 "print('\\n--- Exercicio 4A: Agente Final MetaDrive (5 episodios x 500 steps) ---')\n"
-                "print(pd.read_csv('at-4a_metricas_5eps.csv')[['episodio', 'seed', 'steps', 'fps_medio', 'colisoes', 'distancia_m', 'pct_dentro_faixa', 'deteccoes_yolo_total']].to_string(index=False))\n"
+                "print(pd.read_csv('at-4a_metricas_5eps.csv')[['episodio', 'seed', 'steps', 'fps_pipeline', 'fps_medio', 'colisoes', 'distancia_m', 'pct_dentro_faixa', 'deteccoes_yolo_total']].to_string(index=False))\n"
             ),
             execution_count=3,
             outputs=[
@@ -140,6 +140,7 @@ def gerar_notebook():
                             "episodio",
                             "seed",
                             "steps",
+                            "fps_pipeline",
                             "fps_medio",
                             "colisoes",
                             "distancia_m",
